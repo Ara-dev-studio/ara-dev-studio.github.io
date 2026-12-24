@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.aradevstudio.stadiumstalker",
+      "sha256_cert_fingerprints": [
+        "D0:FA:B6:F4:13:48:A2:08:69:FD:18:0F:E3:51:09:DE:C4:14:F6:B7:77:04:09:C5:05:65:EB:63:D4:C4:FB:3E"
+      ]
+    }
+  }
+]

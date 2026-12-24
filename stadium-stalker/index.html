@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#04070d" />
+    <title>STADIUM STALKER — WebXR Monster Horror</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <script type="module" crossorigin src="./assets/index-EXPobnjG.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BRkC_eta.css">
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <div id="overlay" class="overlay">
+      <div class="panel">
+        <div class="badge">META QUEST PRO • WEBXR</div>
+        <h1>STADIUM STALKER</h1>
+        <p class="subtitle">
+          You are the beast in the dark. Push off the turf, scale the rusted bleachers,
+          and hunt the trespassers sweeping the field.
+        </p>
+
+        <div class="controls-grid">
+          <div class="control-card">
+            <h3>Quest Pro (VR)</h3>
+            <ul>
+              <li><strong>Both Hands:</strong> Push off turf, walls &amp; bleachers (Gorilla Tag)</li>
+              <li><strong>Right Stick:</strong> Snap Turn</li>
+              <li><strong>Trigger / Grip:</strong> Predator Sense Roar</li>
+              <li><strong>Grab / Slam:</strong> Catch survivors</li>
+            </ul>
+          </div>
+          <div class="control-card">
+            <h3>Desktop Preview (Mac)</h3>
+            <ul>
+              <li><strong>WASD + Mouse:</strong> Stalk &amp; Look</li>
+              <li><strong>Space:</strong> Gorilla Lunge</li>
+              <li><strong>Left / Right Click:</strong> Claw Slam</li>
+              <li><strong>E:</strong> Predator Sense Roar</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="btn-enter-vr" class="btn btn-primary" disabled>
+            Checking WebXR…
+          </button>
+          <button id="btn-desktop" class="btn btn-secondary">
+            Play Desktop Preview
+          </button>
+        </div>
+        <p id="xr-status" class="status-text"></p>
+      </div>
+    </div>
+
+    <div id="hud" class="hud hidden">
+      <div class="hud-top">
+        <div class="hud-pill">PREY LEFT: <span id="hud-prey">6</span> / 6</div>
+        <div class="hud-pill">TIME: <span id="hud-time">00:00</span></div>
+        <div class="hud-pill" id="hud-sense">SENSE: READY [E]</div>
+      </div>
+      <div id="hud-alert" class="hud-alert hidden"></div>
+    </div>
+
+    <div id="victory" class="overlay hidden">
+      <div class="panel victory-panel">
+        <div class="badge">HUNT COMPLETE</div>
+        <h2>THE STADIUM IS YOURS</h2>
+        <p id="victory-stats" class="subtitle"></p>
+        <div class="actions">
+          <button id="btn-restart" class="btn btn-primary">Hunt Again</button>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>
