@@ -17,6 +17,7 @@ function toBool(val, fallback) {
 }
 
 function clampFinite(val, min, max, fallback) {
+  if (val === null || val === '' || typeof val === 'boolean') return fallback;
   const n = Number(val);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
@@ -64,19 +65,12 @@ export function deserializePlayerCard(json, expectedMode) {
   if (!json || typeof json !== 'string') return null;
   try {
     const parsed = JSON.parse(json);
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (parsed.mode !== expectedMode) return null;
-    const expectedRows = expectedMode === '90' ? 3 : expectedMode === '75' ? 5 : 3;
-    const expectedCols = expectedMode === '90' ? 9 : expectedMode === '75' ? 5 : 3;
-    if (!Array.isArray(parsed.grid) || parsed.grid.length !== expectedRows) return null;
+    if (!isValidCard(parsed, expectedMode)) return null;
 
     const validNumbers = new Set();
     for (const row of parsed.grid) {
-      if (!Array.isArray(row) || row.length !== expectedCols) return null;
       for (const cell of row) {
-        if (cell === null || cell === 'FREE') continue;
-        if (typeof cell !== 'number' || !Number.isInteger(cell)) return null;
-        validNumbers.add(cell);
+        if (typeof cell === 'number') validNumbers.add(cell);
       }
     }
 
@@ -94,7 +88,7 @@ export function deserializePlayerCard(json, expectedMode) {
 }
 
 import { createGame, serializeState, deserializeState } from './game.mjs';
-import { generateCardForMode } from './cards.mjs';
+import { generateCardForMode, isValidCard } from './cards.mjs';
 
 export const STORAGE_KEY = 'ara-bingo-caller-v1';
 export const SETTINGS_KEY = 'ara-bingo-settings-v1';

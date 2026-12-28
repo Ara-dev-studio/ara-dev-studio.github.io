@@ -3,13 +3,13 @@ import {
   formatSpokenCall,
 } from './core/calls.mjs';
 import {
-  createGame,
   drawNextBall,
   undoLastBall,
   verifyClaim,
   recordWinner,
   setStage,
   setCallStyle,
+  resetGameState,
 } from './core/game.mjs';
 import { generateCardForMode } from './core/cards.mjs';
 import {
@@ -53,7 +53,7 @@ import {
   renderPrintSheet,
   renderPlayerCardPanel,
   openNewGameDialog,
-  updateWakeLock,
+  createWakeLockController,
   setAutoUiState,
 } from './ui/render.mjs';
 
@@ -72,9 +72,9 @@ let pendingResetMode = null;
 let announceGen = 0;
 let autoTimer = null;
 let autoElapsedMs = 0;
-let wakeLockSentinel = null;
 
 const el = (id) => document.getElementById(id);
+const wakeLock = createWakeLockController({ badge: el('wake-badge') });
 function setAudioStatus(message) {
   const statusEl = el('audio-status');
   if (statusEl) statusEl.textContent = message;
@@ -169,9 +169,7 @@ function resetGame(nextMode = state.mode) {
   announceGen += 1;
   stopRecordedClip();
   cancelSpeech();
-  const prevWinners = state.winners;
-  state = createGame({ mode: nextMode, callStyle: state.callStyle });
-  state.winners = prevWinners;
+  state = resetGameState(state, nextMode);
   playerCard = generateCardForMode(state.mode);
   dabbedSet = new Set();
   lastVerifiedNumbers = [];
@@ -197,13 +195,7 @@ function requestNewGame(nextMode = state.mode) {
   });
 }
 
-async function syncWakeLock() {
-  wakeLockSentinel = await updateWakeLock({
-    enabled: settings.wakeLockEnabled,
-    badge: el('wake-badge'),
-    currentSentinel: wakeLockSentinel,
-  });
-}
+const syncWakeLock = () => wakeLock.sync(settings.wakeLockEnabled);
 
 function renderPlayerCard() {
   renderPlayerCardPanel({

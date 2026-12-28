@@ -139,6 +139,95 @@ export function generate30BallCard(rng = Math.random) {
 }
 
 /**
+ * Returns the inclusive numeric range `[min, max]` for a column index in the given mode.
+ * @param {'90'|'75'|'30'} mode
+ * @param {number} col
+ * @returns {[number, number]}
+ */
+export function getColumnRange(mode, col) {
+  if (mode === '90') {
+    return [col === 0 ? 1 : col * 10, col === 8 ? 90 : col * 10 + 9];
+  }
+  if (mode === '75') {
+    return [col * 15 + 1, (col + 1) * 15];
+  }
+  return [col * 10 + 1, (col + 1) * 10];
+}
+
+/**
+ * Validates that a card matches all structural, range, and uniqueness invariants for `expectedMode`.
+ * @param {unknown} card
+ * @param {string} expectedMode
+ * @returns {boolean}
+ */
+export function isValidCard(card, expectedMode) {
+  if (expectedMode !== '90' && expectedMode !== '75' && expectedMode !== '30') return false;
+  if (!card || typeof card !== 'object') return false;
+  const { mode, grid } = /** @type {{ mode?: unknown, grid?: unknown }} */ (card);
+  if (mode !== expectedMode) return false;
+
+  const expectedRows = expectedMode === '75' ? 5 : 3;
+  const expectedCols = expectedMode === '90' ? 9 : expectedMode === '75' ? 5 : 3;
+  if (!Array.isArray(grid) || grid.length !== expectedRows) return false;
+
+  const seen = new Set();
+  for (let r = 0; r < expectedRows; r += 1) {
+    const row = grid[r];
+    if (!Array.isArray(row) || row.length !== expectedCols) return false;
+
+    let rowCount = 0;
+    for (let c = 0; c < expectedCols; c += 1) {
+      const cell = row[c];
+      if (expectedMode === '90') {
+        if (cell === null) continue;
+        if (typeof cell !== 'number' || !Number.isInteger(cell)) return false;
+        const [min, max] = getColumnRange('90', c);
+        if (cell < min || cell > max || seen.has(cell)) return false;
+        seen.add(cell);
+        rowCount += 1;
+      } else if (expectedMode === '75') {
+        if (r === 2 && c === 2) {
+          if (cell !== 'FREE') return false;
+          continue;
+        }
+        if (typeof cell !== 'number' || !Number.isInteger(cell)) return false;
+        const [min, max] = getColumnRange('75', c);
+        if (cell < min || cell > max || seen.has(cell)) return false;
+        seen.add(cell);
+      } else {
+        if (typeof cell !== 'number' || !Number.isInteger(cell)) return false;
+        const [min, max] = getColumnRange('30', c);
+        if (cell < min || cell > max || seen.has(cell)) return false;
+        seen.add(cell);
+      }
+    }
+
+    if (expectedMode === '90' && rowCount !== 5) return false;
+  }
+
+  if (expectedMode === '90') {
+    if (seen.size !== 15) return false;
+    for (let c = 0; c < 9; c += 1) {
+      let colCount = 0;
+      let prev = -Infinity;
+      for (let r = 0; r < 3; r += 1) {
+        const val = grid[r][c];
+        if (val !== null) {
+          if (val <= prev) return false;
+          prev = val;
+          colCount += 1;
+        }
+      }
+      if (colCount < 1 || colCount > 3) return false;
+    }
+    return true;
+  }
+
+  const expectedUnique = expectedMode === '75' ? 24 : 9;
+  return seen.size === expectedUnique;
+}
+
+/**
  * Generates a card for the given mode.
  * @param {'90'|'75'|'30'} mode
  * @param {() => number} [rng]

@@ -340,31 +340,94 @@ export function openNewGameDialog({ dialog, titleEl, msgEl, targetMode, currentM
   const isModeChange = targetMode !== currentMode;
   titleEl.textContent = isModeChange ? `Switch to ${MODES[targetMode].label}?` : 'Start a New Bingo Game?';
   msgEl.textContent = isModeChange
-    ? 'Switching modes resets the current board. Session winners stay saved.'
-    : 'This clears the current called numbers and resets the board. Session winners stay saved.';
+    ? 'Switching modes resets the current board. Session winners stay saved with their mode badge unless you remove them with Clear in Check & Winners.'
+    : 'This clears the current called numbers and resets the board. Session winners stay saved unless you remove them with Clear in Check & Winners.';
   dialog.showModal();
 }
 
-export async function updateWakeLock({ enabled, badge, currentSentinel }) {
-  if (!('wakeLock' in navigator)) {
+export async function updateWakeLock({
+  enabled,
+  badge,
+  currentSentinel,
+  onRelease = null,
+  isStale = null,
+  nav = globalThis.navigator,
+  doc = globalThis.document,
+}) {
+  if (!nav || !('wakeLock' in nav) || !nav.wakeLock) {
     badge.hidden = true;
     return null;
   }
-  if (enabled && document.visibilityState === 'visible') {
+  const isVisible = !doc || doc.visibilityState === 'visible';
+  if (enabled && isVisible) {
     try {
-      const sentinel = currentSentinel || (await navigator.wakeLock.request('screen'));
+      const sentinel =
+        currentSentinel && !currentSentinel.released
+          ? currentSentinel
+          : await nav.wakeLock.request('screen');
+      if (isStale?.()) {
+        if (sentinel !== currentSentinel && !sentinel.released) {
+          await sentinel.release().catch(() => {});
+        }
+        return null;
+      }
+      if (sentinel !== currentSentinel && typeof sentinel.addEventListener === 'function') {
+        sentinel.addEventListener(
+          'release',
+          () => {
+            const shouldHide = onRelease ? onRelease(sentinel) !== false : true;
+            if (shouldHide) badge.hidden = true;
+          },
+          { once: true }
+        );
+      }
+      if (sentinel.released) {
+        badge.hidden = true;
+        if (onRelease) onRelease(sentinel);
+        return null;
+      }
       badge.hidden = false;
       return sentinel;
     } catch {
-      badge.hidden = true;
+      if (!isStale?.()) badge.hidden = true;
       return null;
     }
   }
-  if (currentSentinel) {
+  if (currentSentinel && !currentSentinel.released) {
     await currentSentinel.release().catch(() => {});
   }
-  badge.hidden = true;
+  if (!isStale?.()) badge.hidden = true;
   return null;
+}
+
+export function createWakeLockController({ badge, nav = globalThis.navigator, doc = globalThis.document }) {
+  let currentSentinel = null;
+  let generation = 0;
+
+  return {
+    getSentinel: () => currentSentinel,
+    async sync(enabled) {
+      const gen = ++generation;
+      const next = await updateWakeLock({
+        enabled,
+        badge,
+        currentSentinel,
+        nav,
+        doc,
+        isStale: () => gen !== generation,
+        onRelease: (released) => {
+          if (currentSentinel === released) {
+            currentSentinel = null;
+            return true;
+          }
+          return false;
+        },
+      });
+      if (gen !== generation) return currentSentinel;
+      currentSentinel = next;
+      return currentSentinel;
+    },
+  };
 }
 
 export function setAutoUiState({ btn, progressWrap, progressBar, running, pct = 0 }) {

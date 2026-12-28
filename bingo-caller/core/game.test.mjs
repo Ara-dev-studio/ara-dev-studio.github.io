@@ -8,6 +8,7 @@ import {
   recordWinner,
   setStage,
   setCallStyle,
+  resetGameState,
   serializeState,
   deserializeState,
 } from './game.mjs';
@@ -139,5 +140,30 @@ describe('game.mjs', () => {
     assert.equal(high.ball, 30);
     assert.equal(high.state.called.length, 1);
     assert.equal(high.state.remaining.length, 29);
+  });
+
+  it('resets board cleanly while preserving session winners by default across same-mode and mode switches', () => {
+    let state = createGame({ mode: '90', callStyle: 'digits' });
+    state = drawNextBall(state, () => 0, 10).state;
+    state = recordWinner(state, { player: 'Mum', prize: '1 Line', numbers: state.called }, 20);
+
+    const sameMode = resetGameState(state);
+    assert.equal(sameMode.mode, '90');
+    assert.equal(sameMode.callStyle, 'digits');
+    assert.equal(sameMode.called.length, 0);
+    assert.equal(sameMode.remaining.length, 90);
+    assert.deepEqual(sameMode.winners, state.winners);
+    assert.notEqual(sameMode.winners, state.winners);
+
+    const switchedMode = resetGameState(state, '75');
+    assert.equal(switchedMode.mode, '75');
+    assert.equal(switchedMode.callStyle, 'digits');
+    assert.equal(switchedMode.called.length, 0);
+    assert.equal(switchedMode.remaining.length, 75);
+    assert.deepEqual(switchedMode.winners, state.winners);
+    assert.equal(switchedMode.winners[0].mode, '90');
+
+    const cleared = resetGameState(state, '90', { preserveWinners: false });
+    assert.deepEqual(cleared.winners, []);
   });
 });

@@ -4,6 +4,7 @@ import {
   generate90BallTicket,
   generate75BallCard,
   generate30BallCard,
+  isValidCard,
   evaluateCardProgress,
 } from './cards.mjs';
 
@@ -168,5 +169,92 @@ describe('cards.mjs', () => {
     const xPattern = evaluateCardProgress(card75, new Set([1, 17, 49, 65, 61, 47, 19, 5]));
     assert.equal(xPattern.hasFourCorners, true);
     assert.equal(xPattern.hasXPattern, true);
+  });
+
+  it('validates generated cards across all modes and rejects range, duplicate, FREE, and structural corruption', () => {
+    const rng = makeSeededRng(99);
+    for (let i = 0; i < 100; i += 1) {
+      assert.equal(isValidCard(generate90BallTicket(rng), '90'), true);
+      assert.equal(isValidCard(generate75BallCard(rng), '75'), true);
+      assert.equal(isValidCard(generate30BallCard(rng), '30'), true);
+    }
+
+    assert.equal(isValidCard({ mode: '60', grid: [] }, '60'), false);
+
+    // 30-ball invalid cases: duplicate, out of range, wrong column, FREE cell
+    assert.equal(
+      isValidCard({ mode: '30', grid: [[1, 11, 21], [1, 12, 22], [3, 13, 23]] }, '30'),
+      false
+    );
+    assert.equal(
+      isValidCard({ mode: '30', grid: [[0, 11, 21], [2, 12, 22], [3, 13, 23]] }, '30'),
+      false
+    );
+    assert.equal(
+      isValidCard({ mode: '30', grid: [[11, 12, 21], [2, 13, 22], [3, 14, 23]] }, '30'),
+      false
+    );
+    assert.equal(
+      isValidCard({ mode: '30', grid: [[1, 11, 21], [2, 'FREE', 22], [3, 13, 23]] }, '30'),
+      false
+    );
+
+    // 75-ball invalid cases: missing FREE, wrong column range, duplicate
+    const bad75NoFree = {
+      mode: '75',
+      grid: [
+        [1, 16, 31, 46, 61],
+        [2, 17, 32, 47, 62],
+        [3, 18, 33, 48, 63],
+        [4, 19, 34, 49, 64],
+        [5, 20, 35, 50, 65],
+      ],
+    };
+    assert.equal(isValidCard(bad75NoFree, '75'), false);
+
+    const bad75Dup = {
+      mode: '75',
+      grid: [
+        [1, 16, 31, 46, 61],
+        [1, 17, 32, 47, 62],
+        [3, 18, 'FREE', 48, 63],
+        [4, 19, 34, 49, 64],
+        [5, 20, 35, 50, 65],
+      ],
+    };
+    assert.equal(isValidCard(bad75Dup, '75'), false);
+
+    const bad75Range = {
+      mode: '75',
+      grid: [
+        [1, 16, 31, 46, 76],
+        [2, 17, 32, 47, 62],
+        [3, 18, 'FREE', 48, 63],
+        [4, 19, 34, 49, 64],
+        [5, 20, 35, 50, 65],
+      ],
+    };
+    assert.equal(isValidCard(bad75Range, '75'), false);
+
+    // 90-ball invalid cases: unsorted column, decade violation, FREE cell
+    const bad90Unsorted = {
+      mode: '90',
+      grid: [
+        [9, null, 20, null, 40, 50, null, 70, null],
+        [null, 12, null, 31, 45, null, 61, null, 88],
+        [1, null, 25, 39, null, 58, null, 77, null],
+      ],
+    };
+    assert.equal(isValidCard(bad90Unsorted, '90'), false);
+
+    const bad90ColRange = {
+      mode: '90',
+      grid: [
+        [10, null, 20, null, 40, 50, null, 70, null],
+        [null, 12, null, 31, 45, null, 61, null, 88],
+        [null, 15, 25, 39, null, 58, null, 77, null],
+      ],
+    };
+    assert.equal(isValidCard(bad90ColRange, '90'), false);
   });
 });

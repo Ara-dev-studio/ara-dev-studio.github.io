@@ -199,6 +199,20 @@ export function setCallStyle(state, callStyle) {
   return { ...state, callStyle };
 }
 
+/**
+ * Resets the board for a new game or mode switch while explicitly preserving session winners by default.
+ * @param {ReturnType<typeof createGame>} state
+ * @param {'90'|'75'|'30'} [nextMode]
+ * @param {{ preserveWinners?: boolean }} [opts]
+ */
+export function resetGameState(state, nextMode = state.mode, { preserveWinners = true } = {}) {
+  const next = createGame({ mode: nextMode, callStyle: state.callStyle });
+  return {
+    ...next,
+    winners: preserveWinners && Array.isArray(state.winners) ? state.winners.slice() : [],
+  };
+}
+
 export function serializeState(state) {
   return JSON.stringify(state);
 }

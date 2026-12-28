@@ -27,9 +27,13 @@ describe('persistence.mjs', () => {
     assert.equal(cleaned.voiceURI, '');
     assert.equal(cleaned.voiceRate, 1.4);
     assert.equal(cleaned.autoPaceSec, 2);
+
+    const nullish = sanitizeSettings({ voiceRate: null, autoPaceSec: '' });
+    assert.equal(nullish.voiceRate, DEFAULT_SETTINGS.voiceRate);
+    assert.equal(nullish.autoPaceSec, DEFAULT_SETTINGS.autoPaceSec);
   });
 
-  it('round-trips player card and dabbed numbers while rejecting mismatched modes or corrupt JSON', () => {
+  it('round-trips player card and dabbed numbers while rejecting mismatched, duplicate, or out-of-range cards', () => {
     const card = {
       mode: '30',
       grid: [
@@ -46,6 +50,35 @@ describe('persistence.mjs', () => {
 
     assert.equal(deserializePlayerCard(json, '90'), null);
     assert.equal(deserializePlayerCard('{bad', '30'), null);
+    assert.equal(
+      deserializePlayerCard(
+        JSON.stringify({ mode: '30', grid: [[1, 11, 21], [1, 12, 22], [3, 13, 23]], dabbed: [1] }),
+        '30'
+      ),
+      null
+    );
+    assert.equal(
+      deserializePlayerCard(
+        JSON.stringify({ mode: '30', grid: [[0, 11, 21], [2, 12, 22], [3, 13, 31]], dabbed: [] }),
+        '30'
+      ),
+      null
+    );
+    assert.equal(
+      deserializePlayerCard(
+        JSON.stringify({ mode: '30', grid: [[15, 11, 21], [2, 12, 22], [3, 13, 23]], dabbed: [] }),
+        '30'
+      ),
+      null
+    );
+    assert.equal(
+      deserializePlayerCard(
+        JSON.stringify({ mode: '30', grid: [[1, 11, 21], [2, 'FREE', 22], [3, 13, 23]], dabbed: [] }),
+        '30'
+      ),
+      null
+    );
+    assert.equal(deserializePlayerCard(JSON.stringify({ mode: '60', grid: [] }), '60'), null);
   });
 
   it('resolves keyboard shortcuts safely without hijacking modifiers, dialogs, or focused buttons', () => {
