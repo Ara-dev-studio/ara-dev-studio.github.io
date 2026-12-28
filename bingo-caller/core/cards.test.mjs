@@ -15,39 +15,74 @@ function makeSeededRng(seed = 123) {
   };
 }
 
+function assertValid90BallTicket(ticket, label) {
+  assert.equal(ticket.mode, '90', `${label}: mode`);
+  assert.equal(ticket.grid.length, 3, `${label}: 3 rows`);
+
+  const allNums = new Set();
+  for (let r = 0; r < 3; r += 1) {
+    assert.equal(ticket.grid[r].length, 9, `${label}: 9 cols`);
+    const rowNums = ticket.grid[r].filter((v) => v !== null);
+    assert.equal(rowNums.length, 5, `${label} row ${r} must have 5 numbers`);
+    rowNums.forEach((n) => allNums.add(n));
+  }
+  assert.equal(allNums.size, 15, `${label} must have 15 unique numbers`);
+
+  for (let c = 0; c < 9; c += 1) {
+    const min = c === 0 ? 1 : c * 10;
+    const max = c === 8 ? 90 : c * 10 + 9;
+    const colNums = [];
+    for (let r = 0; r < 3; r += 1) {
+      const val = ticket.grid[r][c];
+      if (val !== null) colNums.push(val);
+    }
+    assert.ok(colNums.length >= 1 && colNums.length <= 3, `${label} col ${c} count ${colNums.length}`);
+    for (let k = 0; k < colNums.length; k += 1) {
+      assert.ok(colNums[k] >= min && colNums[k] <= max, `${label} col ${c} val ${colNums[k]} out of range`);
+      if (k > 0) {
+        assert.ok(colNums[k - 1] < colNums[k], `${label} col ${c} not sorted ascending`);
+      }
+    }
+  }
+}
+
 describe('cards.mjs', () => {
-  it('generates 100 valid UK 90-ball tickets satisfying all layout and decade invariants', () => {
+  it('generates 500 valid UK 90-ball tickets satisfying all layout and decade invariants', () => {
     const rng = makeSeededRng(2026);
-    for (let i = 0; i < 100; i += 1) {
-      const ticket = generate90BallTicket(rng);
-      assert.equal(ticket.mode, '90');
-      assert.equal(ticket.grid.length, 3);
+    for (let i = 0; i < 500; i += 1) {
+      assertValid90BallTicket(generate90BallTicket(rng), `Ticket ${i}`);
+    }
+  });
 
-      const allNums = new Set();
-      for (let r = 0; r < 3; r += 1) {
-        assert.equal(ticket.grid[r].length, 9);
-        const rowNums = ticket.grid[r].filter((v) => v !== null);
-        assert.equal(rowNums.length, 5, `Ticket ${i} row ${r} must have 5 numbers`);
-        rowNums.forEach((n) => allNums.add(n));
-      }
-      assert.equal(allNums.size, 15, `Ticket ${i} must have 15 unique numbers`);
+  it('handles constant, alternating, and out-of-range RNG inputs without looping or crashing', () => {
+    const cases = [
+      ['const 0', () => 0],
+      ['const 0.5', () => 0.5],
+      ['const 0.999999999999', () => 0.999999999999],
+      ['const 1', () => 1],
+      ['const -0.5', () => -0.5],
+      ['const NaN', () => NaN],
+      ['const Infinity', () => Infinity],
+      [
+        'alternating extremes',
+        (() => {
+          let i = 0;
+          return () => (i++ % 2 === 0 ? 0 : 0.999999);
+        })(),
+      ],
+    ];
 
-      for (let c = 0; c < 9; c += 1) {
-        const min = c === 0 ? 1 : c * 10;
-        const max = c === 8 ? 90 : c * 10 + 9;
-        const colNums = [];
-        for (let r = 0; r < 3; r += 1) {
-          const val = ticket.grid[r][c];
-          if (val !== null) colNums.push(val);
-        }
-        assert.ok(colNums.length >= 1 && colNums.length <= 3, `Col ${c} count ${colNums.length}`);
-        for (let k = 0; k < colNums.length; k += 1) {
-          assert.ok(colNums[k] >= min && colNums[k] <= max, `Col ${c} val ${colNums[k]} out of range`);
-          if (k > 0) {
-            assert.ok(colNums[k - 1] < colNums[k], `Col ${c} not sorted ascending`);
-          }
-        }
-      }
+    for (const [label, rng] of cases) {
+      assertValid90BallTicket(generate90BallTicket(rng), label);
+
+      const card75 = generate75BallCard(rng);
+      assert.equal(card75.grid[2][2], 'FREE', `${label} 75-ball FREE`);
+      const flat75 = card75.grid.flat().filter((v) => typeof v === 'number');
+      assert.equal(new Set(flat75).size, 24, `${label} 75-ball unique count`);
+
+      const card30 = generate30BallCard(rng);
+      const flat30 = card30.grid.flat();
+      assert.equal(new Set(flat30).size, 9, `${label} 30-ball unique count`);
     }
   });
 

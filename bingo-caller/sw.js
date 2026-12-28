@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ara-bingo-caller-v1';
+const CACHE_NAME = 'ara-bingo-caller-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -12,7 +12,60 @@ const ASSETS = [
   './core/game.mjs',
   './core/cards.mjs',
   './core/audio.mjs',
+  './core/rng.mjs',
 ];
+
+function isAppShellRequest(request, url) {
+  if (request.mode === 'navigate') return true;
+  if (url.pathname.endsWith('/')) return true;
+  return /\.(html|js|mjs|css|webmanifest)$/i.test(url.pathname);
+}
+
+function shouldCache(resp) {
+  return Boolean(resp && resp.ok && resp.type === 'basic' && !resp.redirected);
+}
+
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const fetchPromise =
+      request.mode === 'navigate'
+        ? fetch(request)
+        : fetch(request.url, { cache: 'no-cache' });
+    const resp = await fetchPromise;
+    if (shouldCache(resp)) {
+      cache.put(request, resp.clone()).catch(() => {});
+    }
+    return resp;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    if (request.mode === 'navigate') {
+      const shell = await cache.match('./index.html');
+      if (shell) return shell;
+    }
+    return Response.error();
+  }
+}
+
+async function staleWhileRevalidate(request, event) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  const networkPromise = fetch(request)
+    .then((resp) => {
+      if (shouldCache(resp)) {
+        cache.put(request, resp.clone()).catch(() => {});
+      }
+      return resp;
+    })
+    .catch(() => cached || Response.error());
+
+  if (cached) {
+    event.waitUntil(networkPromise);
+    return cached;
+  }
+  return networkPromise;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -29,17 +82,14 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((resp) => {
-        if (resp && resp.status === 200 && resp.type === 'basic') {
-          const clone = resp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return resp;
-      }).catch(() => caches.match('./index.html'));
-    })
-  );
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (isAppShellRequest(req, url)) {
+    event.respondWith(networkFirst(req));
+    return;
+  }
+  event.respondWith(staleWhileRevalidate(req, event));
 });

@@ -2,10 +2,12 @@
  * Pure bingo card/ticket generators and progress evaluator for 90-ball, 75-ball, and 30-ball.
  */
 
+import { randomIndex } from './rng.mjs';
+
 function shuffle(arr, rng = Math.random) {
   const copy = arr.slice();
   for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
+    const j = randomIndex(i + 1, rng);
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -29,13 +31,13 @@ function sampleSorted(min, max, count, rng = Math.random) {
  */
 export function generate90BallTicket(rng = Math.random) {
   const colCounts = new Array(9).fill(1);
-  let extra = 6;
-  while (extra > 0) {
-    const c = Math.floor(rng() * 9);
-    if (colCounts[c] < 3) {
-      colCounts[c] += 1;
-      extra -= 1;
+  for (let extra = 0; extra < 6; extra += 1) {
+    const eligible = [];
+    for (let c = 0; c < 9; c += 1) {
+      if (colCounts[c] < 3) eligible.push(c);
     }
+    const c = eligible[randomIndex(eligible.length, rng)];
+    colCounts[c] += 1;
   }
 
   const grid = [
@@ -57,6 +59,8 @@ export function generate90BallTicket(rng = Math.random) {
   }
 
   // Place 2-number columns into the two rows with lowest counts.
+  // Keeping max(rowCounts) - min(rowCounts) <= 1 guarantees every row stays <= 4
+  // before 1-number columns are placed (since 2*n3 + n2 = 6 implies sum <= 12).
   for (let c = 0; c < 9; c += 1) {
     if (colCounts[c] === 2) {
       const order = shuffle([0, 1, 2], rng).sort((a, b) => rowCounts[a] - rowCounts[b]);
@@ -73,6 +77,9 @@ export function generate90BallTicket(rng = Math.random) {
       const candidates = shuffle([0, 1, 2], rng).filter((r) => rowCounts[r] < 5);
       candidates.sort((a, b) => rowCounts[a] - rowCounts[b]);
       const chosen = candidates[0];
+      if (chosen === undefined) {
+        throw new Error(`Unable to place 90-ball column ${c}: all rows already have 5 numbers`);
+      }
       colRows[c] = [chosen];
       rowCounts[chosen] += 1;
     }

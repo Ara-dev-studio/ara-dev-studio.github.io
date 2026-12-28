@@ -3,6 +3,7 @@
  */
 
 import { MODES, CALL_STYLES } from './calls.mjs';
+import { randomIndex } from './rng.mjs';
 
 function buildRange(min, max) {
   const out = [];
@@ -44,7 +45,7 @@ export function drawNextBall(state, rng = Math.random, now = Date.now()) {
   if (!state.remaining.length) {
     return { state, ball: null };
   }
-  const idx = Math.min(state.remaining.length - 1, Math.floor(rng() * state.remaining.length));
+  const idx = randomIndex(state.remaining.length, rng);
   const ball = state.remaining[idx];
   const remaining = state.remaining.slice(0, idx).concat(state.remaining.slice(idx + 1));
   const called = state.called.concat(ball);

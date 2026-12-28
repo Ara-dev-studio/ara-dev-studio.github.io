@@ -115,4 +115,22 @@ describe('game.mjs', () => {
     assert.equal(deserializeState('{"mode":"999"}'), null);
     assert.equal(deserializeState('{"mode":"30","called":[1],"remaining":[1]}'), null);
   });
+
+  it('clamps out-of-range and non-finite RNG values in drawNextBall', () => {
+    const base = createGame({ mode: '30' });
+    const neg = drawNextBall(base, () => -0.5, 100);
+    assert.equal(neg.ball, 1);
+    assert.equal(neg.state.called.length, 1);
+    assert.equal(neg.state.remaining.length, 29);
+
+    const nan = drawNextBall(base, () => NaN, 101);
+    assert.equal(nan.ball, 1);
+    assert.equal(nan.state.called.length, 1);
+    assert.equal(nan.state.remaining.length, 29);
+
+    const high = drawNextBall(base, () => 1, 102);
+    assert.equal(high.ball, 30);
+    assert.equal(high.state.called.length, 1);
+    assert.equal(high.state.remaining.length, 29);
+  });
 });

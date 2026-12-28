@@ -11,8 +11,10 @@ Offline-capable, mobile-first family Bingo Caller & interactive card PWA built i
 
 ## Local Preview
 
+Run from the repository root:
+
 ```sh
-python3 -m http.server 8080 --directory /Users/ara_server/ARA_ORG/_worktrees/ara-dev-studio.github.io/bingo-caller
+python3 -m http.server 8080
 ```
 
 Then open `http://127.0.0.1:8080/bingo-caller/`.
