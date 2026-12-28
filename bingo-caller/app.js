@@ -22,6 +22,8 @@ import {
   getAvailableVoices,
   speakText,
   cancelSpeech,
+  unlockAudio,
+  getAudioDiagnostics,
 } from './core/audio.mjs';
 import {
   escapeHtml,
@@ -90,6 +92,11 @@ let wakeLockSentinel = null;
 
 const el = (id) => document.getElementById(id);
 
+function setAudioStatus(message) {
+  const statusEl = el('audio-status');
+  if (statusEl) statusEl.textContent = message;
+}
+
 function announceBall(ball) {
   if (!ball) return;
   playDrawChime(settings.soundEnabled);
@@ -98,6 +105,7 @@ function announceBall(ball) {
     enabled: settings.voiceEnabled,
     voiceURI: settings.voiceURI,
     rate: settings.voiceRate,
+    onStatus: ({ message }) => setAudioStatus(message),
   });
 }
 
@@ -137,6 +145,7 @@ function startAutoCall() {
 }
 
 function handleCallNext() {
+  void unlockAudio();
   const res = drawNextBall(state);
   if (!res.ball) {
     stopAutoCall();
@@ -160,6 +169,7 @@ function handleUndo() {
 }
 
 function handleRepeat() {
+  void unlockAudio();
   const latest = state.called[state.called.length - 1];
   if (!latest) return;
   announceBall(latest);
@@ -289,6 +299,7 @@ function wireEvents() {
   el('repeat-btn').addEventListener('click', handleRepeat);
 
   el('auto-toggle-btn').addEventListener('click', () => {
+    void unlockAudio();
     if (autoTimer) stopAutoCall();
     else startAutoCall();
   });
@@ -332,6 +343,7 @@ function wireEvents() {
   });
 
   el('verify-claim-btn').addEventListener('click', () => {
+    void unlockAudio();
     const raw = el('claim-numbers-input').value;
     const res = verifyClaim(state, raw);
     const box = el('claim-result');
@@ -364,6 +376,7 @@ function wireEvents() {
 
   el('winner-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    void unlockAudio();
     const player = el('winner-name-input').value;
     const prize = el('winner-prize-select').value;
     state = recordWinner(state, { player, prize, numbers: lastVerifiedNumbers });
@@ -430,11 +443,20 @@ function wireEvents() {
     saveSettings();
   });
   el('test-voice-btn').addEventListener('click', () => {
+    void unlockAudio();
     speakText(formatSpokenCall(88, state.mode, state.callStyle), {
       enabled: true,
       voiceURI: settings.voiceURI,
       rate: settings.voiceRate,
+      onStatus: ({ message }) => setAudioStatus(message),
     });
+  });
+
+  el('test-chime-btn').addEventListener('click', async () => {
+    const ctxState = await unlockAudio();
+    playDrawChime(true);
+    const diag = getAudioDiagnostics();
+    setAudioStatus(`Chime played (AudioContext: ${ctxState}, voices: ${diag.voiceCount}, default: ${diag.selectedVoiceName})`);
   });
 
   document.addEventListener('keydown', (e) => {

@@ -3,7 +3,44 @@
  * Zero external audio files; degrades gracefully when audio/speech is unavailable.
  */
 
+const NOVELTY_VOICES = new Set([
+  'albert',
+  'bad news',
+  'bahh',
+  'bells',
+  'boing',
+  'bubbles',
+  'cellos',
+  'eddy',
+  'flo',
+  'good news',
+  'grandma',
+  'grandpa',
+  'jester',
+  'organ',
+  'reed',
+  'rocko',
+  'sandy',
+  'shelley',
+  'superstar',
+  'trinoids',
+  'whisper',
+  'wobble',
+  'zarvox',
+]);
+
 let sharedCtx = null;
+const activeUtterances = new Set();
+let speechGeneration = 0;
+let pendingSpeakTimer = null;
+
+function isNoveltyVoice(voice) {
+  const baseName = String(voice?.name || '')
+    .split('(')[0]
+    .trim()
+    .toLowerCase();
+  return NOVELTY_VOICES.has(baseName);
+}
 
 function getAudioContext() {
   if (typeof window === 'undefined') return null;
@@ -12,16 +49,40 @@ function getAudioContext() {
   if (!sharedCtx) {
     sharedCtx = new Ctx();
   }
-  if (sharedCtx.state === 'suspended') {
-    sharedCtx.resume().catch(() => {});
-  }
   return sharedCtx;
 }
 
-function playTone(freq, startOffset, duration, { type = 'sine', gain = 0.14 } = {}) {
+/**
+ * Unlocks/resumes the shared AudioContext inside a user gesture.
+ * @returns {Promise<'running'|'suspended'|'unavailable'>}
+ */
+export async function unlockAudio() {
   const ctx = getAudioContext();
+  if (!ctx) return 'unavailable';
+  if (ctx.state === 'suspended') {
+    try {
+      await ctx.resume();
+    } catch {
+      // Ignore resume errors on restricted devices.
+    }
+  }
+  return ctx.state || 'running';
+}
+
+/**
+ * Schedules a synthesized tone after ensuring `ctx` is running.
+ * @param {AudioContext} ctx
+ * @param {number} freq
+ * @param {number} startOffset
+ * @param {number} duration
+ * @param {{ type?: OscillatorType, gain?: number }} [opts]
+ */
+export async function scheduleTone(ctx, freq, startOffset, duration, { type = 'sine', gain = 0.24 } = {}) {
   if (!ctx) return;
   try {
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      await ctx.resume();
+    }
     const now = ctx.currentTime + startOffset;
     const osc = ctx.createOscillator();
     const amp = ctx.createGain();
@@ -39,16 +100,22 @@ function playTone(freq, startOffset, duration, { type = 'sine', gain = 0.14 } = 
   }
 }
 
+function playTone(freq, startOffset, duration, opts) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  void scheduleTone(ctx, freq, startOffset, duration, opts);
+}
+
 export function playDrawChime(enabled = true) {
   if (!enabled) return;
-  playTone(587.33, 0, 0.14, { type: 'triangle', gain: 0.15 });
-  playTone(880, 0.08, 0.22, { type: 'sine', gain: 0.16 });
+  playTone(587.33, 0, 0.15, { type: 'triangle', gain: 0.22 });
+  playTone(880, 0.08, 0.24, { type: 'sine', gain: 0.24 });
 }
 
 export function playUndoTick(enabled = true) {
   if (!enabled) return;
-  playTone(440, 0, 0.09, { type: 'sine', gain: 0.1 });
-  playTone(329.63, 0.06, 0.12, { type: 'sine', gain: 0.1 });
+  playTone(440, 0, 0.09, { type: 'sine', gain: 0.16 });
+  playTone(329.63, 0.06, 0.12, { type: 'sine', gain: 0.16 });
 }
 
 export function playWinFanfare(enabled = true) {
@@ -57,64 +124,150 @@ export function playWinFanfare(enabled = true) {
   notes.forEach((freq, idx) => {
     playTone(freq, idx * 0.1, idx === notes.length - 1 ? 0.45 : 0.16, {
       type: 'triangle',
-      gain: 0.18,
+      gain: 0.24,
     });
   });
 }
 
 export function playBogeyTone(enabled = true) {
   if (!enabled) return;
-  playTone(220, 0, 0.18, { type: 'sawtooth', gain: 0.08 });
-  playTone(185, 0.14, 0.25, { type: 'sawtooth', gain: 0.08 });
+  playTone(220, 0, 0.18, { type: 'sawtooth', gain: 0.14 });
+  playTone(185, 0.14, 0.25, { type: 'sawtooth', gain: 0.14 });
+}
+
+function voiceRank(v) {
+  const lang = String(v?.lang || '').toLowerCase();
+  const langScore = lang.startsWith('en-gb') ? 0 : lang.startsWith('en-us') ? 1 : lang.startsWith('en') ? 2 : 3;
+  const localScore = v?.localService ? 0 : 1;
+  const noveltyScore = isNoveltyVoice(v) ? 1 : 0;
+  return [langScore, localScore, noveltyScore];
+}
+
+function compareVoices(a, b) {
+  const ra = voiceRank(a);
+  const rb = voiceRank(b);
+  for (let i = 0; i < ra.length; i += 1) {
+    if (ra[i] !== rb[i]) return ra[i] - rb[i];
+  }
+  return String(a?.name || '').localeCompare(String(b?.name || ''));
 }
 
 /**
- * Returns sorted English voices (en-GB preferred, then en-US, then others).
+ * Selects the best matching voice from `voices`, honoring `voiceURI` when present.
+ * @param {SpeechSynthesisVoice[]} voices
+ * @param {string} [voiceURI]
+ */
+export function selectPreferredVoice(voices, voiceURI = '') {
+  if (!Array.isArray(voices) || voices.length === 0) return null;
+  if (voiceURI) {
+    const match = voices.find((v) => v.voiceURI === voiceURI);
+    if (match) return match;
+  }
+  return voices.slice().sort(compareVoices)[0] || null;
+}
+
+/**
+ * Returns sorted English voices (en-GB natural local preferred, then en-US, then others).
  */
 export function getAvailableVoices() {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return [];
   }
   const voices = window.speechSynthesis.getVoices() || [];
-  const score = (v) => {
-    const lang = (v.lang || '').toLowerCase();
-    if (lang.startsWith('en-gb')) return 0;
-    if (lang.startsWith('en-us')) return 1;
-    if (lang.startsWith('en')) return 2;
-    return 3;
-  };
-  return voices.slice().sort((a, b) => score(a) - score(b));
+  return voices.slice().sort(compareVoices);
 }
 
 export function cancelSpeech() {
+  speechGeneration += 1;
+  if (pendingSpeakTimer !== null) {
+    clearTimeout(pendingSpeakTimer);
+    pendingSpeakTimer = null;
+  }
+  activeUtterances.clear();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
 }
 
 /**
- * Speaks callout text using Web Speech API.
+ * Speaks callout text using Web Speech API without the Chromium cancel-before-speak drop bug.
  * @param {string} text
- * @param {{ enabled?: boolean, voiceURI?: string, rate?: number }} [opts]
+ * @param {{ enabled?: boolean, voiceURI?: string, rate?: number, onStatus?: (s: { state: string, message: string }) => void }} [opts]
  */
-export function speakText(text, { enabled = true, voiceURI = '', rate = 0.98 } = {}) {
+export function speakText(text, { enabled = true, voiceURI = '', rate = 0.98, onStatus } = {}) {
   if (!enabled || !text) return;
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    const voices = getAvailableVoices();
-    if (voiceURI) {
-      const match = voices.find((v) => v.voiceURI === voiceURI);
-      if (match) utter.voice = match;
-    } else if (voices.length > 0) {
-      utter.voice = voices[0];
-    }
-    utter.rate = Math.max(0.65, Math.min(1.4, Number(rate) || 0.98));
-    utter.pitch = 1.02;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // Ignore speech synthesis failures.
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    onStatus?.({ state: 'unavailable', message: 'Speech synthesis not supported in this browser.' });
+    return;
   }
+
+  const synth = window.speechSynthesis;
+  const gen = ++speechGeneration;
+  if (pendingSpeakTimer !== null) {
+    clearTimeout(pendingSpeakTimer);
+    pendingSpeakTimer = null;
+  }
+
+  const enqueueUtterance = () => {
+    if (gen !== speechGeneration) return;
+    try {
+      const utter = new SpeechSynthesisUtterance(text);
+      const voice = selectPreferredVoice(getAvailableVoices(), voiceURI);
+      if (voice) {
+        utter.voice = voice;
+        utter.lang = voice.lang || 'en-GB';
+      } else {
+        utter.lang = 'en-GB';
+      }
+      utter.volume = 1;
+      utter.rate = Math.max(0.65, Math.min(1.4, Number(rate) || 0.98));
+      utter.pitch = 1.0;
+
+      activeUtterances.add(utter);
+      utter.onstart = () => {
+        onStatus?.({ state: 'speaking', message: `Speaking: ${text}` });
+      };
+      utter.onend = () => {
+        activeUtterances.delete(utter);
+        onStatus?.({ state: 'ended', message: `Spoke: ${text}` });
+      };
+      utter.onerror = (err) => {
+        activeUtterances.delete(utter);
+        const reason = err?.error || 'unknown';
+        if (reason !== 'canceled' && reason !== 'interrupted') {
+          onStatus?.({ state: 'error', message: `Speech error (${reason}). Try opening in Safari/Chrome.` });
+        }
+      };
+
+      if (typeof synth.resume === 'function') {
+        synth.resume();
+      }
+      synth.speak(utter);
+    } catch {
+      onStatus?.({ state: 'error', message: 'Speech synthesis failed to start.' });
+    }
+  };
+
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    pendingSpeakTimer = setTimeout(() => {
+      pendingSpeakTimer = null;
+      enqueueUtterance();
+    }, 40);
+  } else {
+    enqueueUtterance();
+  }
+}
+
+export function getAudioDiagnostics() {
+  const speechSupported =
+    typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  const voices = speechSupported ? getAvailableVoices() : [];
+  const preferred = selectPreferredVoice(voices);
+  return {
+    audioContextState: sharedCtx ? sharedCtx.state : 'uninitialized',
+    speechSupported,
+    voiceCount: voices.length,
+    selectedVoiceName: preferred ? `${preferred.name} (${preferred.lang})` : 'None',
+  };
 }
