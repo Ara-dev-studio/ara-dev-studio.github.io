@@ -13,6 +13,7 @@ const ASSETS = [
   './core/cards.mjs',
   './core/audio.mjs',
   './core/rng.mjs',
+  './core/voicePack.mjs',
 ];
 
 function isAppShellRequest(request, url) {

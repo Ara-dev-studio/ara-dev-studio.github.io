@@ -24,15 +24,27 @@ import {
   cancelSpeech,
   unlockAudio,
   getAudioDiagnostics,
+  playRecordedClip,
+  stopRecordedClip,
 } from './core/audio.mjs';
 import {
-  escapeHtml,
+  parseStudioTakesPack,
+  buildClipDataUrl,
+  saveVoicePackToDb,
+  loadVoicePackFromDb,
+  clearVoicePackFromDb,
+} from './core/voicePack.mjs';
+import {
   launchConfetti,
   renderMasterBoard,
   buildCardTable,
   renderWinnersList,
   renderStageSelectors,
   renderCallerStage,
+  renderSettingsPanel,
+  populateVoiceOptions,
+  renderClaimResult,
+  renderPrintSheet,
 } from './ui/render.mjs';
 
 const STORAGE_KEY = 'ara-bingo-caller-v1';
@@ -42,6 +54,7 @@ const defaultSettings = {
   voiceEnabled: true,
   soundEnabled: true,
   wakeLockEnabled: true,
+  useVoicePack: true,
   voiceURI: '',
   voiceRate: 0.98,
   autoPaceSec: 6,
@@ -83,6 +96,7 @@ function saveGame() {
 
 let state = loadGame();
 let settings = loadSettings();
+let voicePack = null;
 let playerCard = generateCardForMode(state.mode);
 let dabbedSet = new Set();
 let lastVerifiedNumbers = [];
@@ -91,18 +105,27 @@ let autoElapsedMs = 0;
 let wakeLockSentinel = null;
 
 const el = (id) => document.getElementById(id);
-
 function setAudioStatus(message) {
   const statusEl = el('audio-status');
   if (statusEl) statusEl.textContent = message;
 }
 
-function announceBall(ball) {
+async function announceBall(ball) {
   if (!ball) return;
   playDrawChime(settings.soundEnabled);
-  const phrase = formatSpokenCall(ball, state.mode, state.callStyle);
+  if (!settings.voiceEnabled) return;
+  const clip = settings.useVoicePack && voicePack?.clips?.[ball];
+  if (clip) {
+    const played = await playRecordedClip(buildClipDataUrl(clip), {
+      enabled: true,
+      onStatus: ({ message }) => setAudioStatus(message),
+    });
+    if (played) return;
+  }
+  const customLine = settings.useVoicePack && voicePack?.customLines?.[ball];
+  const phrase = customLine || formatSpokenCall(ball, state.mode, state.callStyle);
   speakText(phrase, {
-    enabled: settings.voiceEnabled,
+    enabled: true,
     voiceURI: settings.voiceURI,
     rate: settings.voiceRate,
     onStatus: ({ message }) => setAudioStatus(message),
@@ -164,6 +187,7 @@ function handleUndo() {
   state = res.state;
   saveGame();
   playUndoTick(settings.soundEnabled);
+  stopRecordedClip();
   cancelSpeech();
   renderAll(false);
 }
@@ -177,6 +201,7 @@ function handleRepeat() {
 
 function resetGame(nextMode = state.mode) {
   stopAutoCall();
+  stopRecordedClip();
   cancelSpeech();
   const prevWinners = nextMode === state.mode ? state.winners : [];
   state = createGame({ mode: nextMode, callStyle: state.callStyle });
@@ -242,39 +267,16 @@ function renderPlayerCard() {
 }
 
 function renderSettings() {
-  el('setting-mode').value = state.mode;
-  el('setting-call-style').value = state.callStyle;
-  el('setting-voice-enabled').checked = settings.voiceEnabled;
-  el('setting-sound-enabled').checked = settings.soundEnabled;
-  el('setting-wake-lock').checked = settings.wakeLockEnabled;
-  el('setting-voice-rate').value = String(settings.voiceRate);
-  el('auto-pace-select').value = String(settings.autoPaceSec);
-
-  el('voice-toggle-btn').setAttribute('aria-pressed', String(settings.voiceEnabled));
-  el('sound-toggle-btn').setAttribute('aria-pressed', String(settings.soundEnabled));
+  renderSettingsPanel({ el, state, settings, voicePack });
 }
 
 function populateVoices() {
-  const sel = el('setting-voice-uri');
-  const voices = getAvailableVoices();
-  sel.innerHTML = '';
-  const def = document.createElement('option');
-  def.value = '';
-  def.textContent = voices.length ? 'Auto (Best English Voice)' : 'Default System Voice';
-  sel.appendChild(def);
-
-  for (const v of voices) {
-    const opt = document.createElement('option');
-    opt.value = v.voiceURI;
-    opt.textContent = `${v.name} (${v.lang})`;
-    opt.selected = v.voiceURI === settings.voiceURI;
-    sel.appendChild(opt);
-  }
+  populateVoiceOptions({ sel: el('setting-voice-uri'), voices: getAvailableVoices(), selectedURI: settings.voiceURI });
 }
 
 function renderAll(animateBall = false) {
   renderStageSelectors({ stageSel: el('stage-select'), prizeSel: el('winner-prize-select'), state });
-  renderCallerStage({ el, state, animateBall });
+  renderCallerStage({ el, state, animateBall, customLines: settings.useVoicePack ? voicePack?.customLines : null });
   renderMasterBoard({ board: el('master-board'), hintEl: el('board-hint'), state });
   renderWinnersList({ countEl: el('winners-count'), listEl: el('winners-list'), winners: state.winners });
   renderPlayerCard();
@@ -344,28 +346,10 @@ function wireEvents() {
 
   el('verify-claim-btn').addEventListener('click', () => {
     void unlockAudio();
-    const raw = el('claim-numbers-input').value;
-    const res = verifyClaim(state, raw);
-    const box = el('claim-result');
-    box.hidden = false;
-    box.className = `claim-result ${res.valid ? 'valid' : 'invalid'}`;
-
-    if (res.valid) {
-      lastVerifiedNumbers = res.uniqueNumbers;
-      box.innerHTML = `<strong>✅ VALID BINGO!</strong> All ${res.matched.length} numbers have been called (${res.matched.join(', ')}).`;
-      el('winner-form').hidden = false;
-      playWinFanfare(settings.soundEnabled);
-    } else {
-      lastVerifiedNumbers = [];
-      el('winner-form').hidden = true;
-      playBogeyTone(settings.soundEnabled);
-      const reasons = [];
-      if (!res.uniqueNumbers.length && !res.invalidTokens.length) reasons.push('Enter at least one number.');
-      if (res.missing.length) reasons.push(`Not called yet: ${res.missing.join(', ')}`);
-      if (res.outOfRange.length) reasons.push(`Out of range: ${res.outOfRange.join(', ')}`);
-      if (res.invalidTokens.length) reasons.push(`Invalid entries: ${res.invalidTokens.join(', ')}`);
-      box.innerHTML = `<strong>❌ NOT VALID YET</strong><br>${escapeHtml(reasons.join(' · '))}`;
-    }
+    const res = verifyClaim(state, el('claim-numbers-input').value);
+    lastVerifiedNumbers = renderClaimResult({ box: el('claim-result'), winnerForm: el('winner-form'), res });
+    if (res.valid) playWinFanfare(settings.soundEnabled);
+    else playBogeyTone(settings.soundEnabled);
   });
 
   el('clear-claim-btn').addEventListener('click', () => {
@@ -400,17 +384,7 @@ function wireEvents() {
   });
 
   el('print-cards-btn').addEventListener('click', () => {
-    const sheet = el('print-sheet');
-    sheet.innerHTML = '';
-    for (let i = 1; i <= 4; i += 1) {
-      const box = document.createElement('div');
-      box.className = 'print-card-box';
-      const title = document.createElement('h3');
-      title.textContent = `ARA Bingo — ${MODES[state.mode].label} · Card #${i}`;
-      box.appendChild(title);
-      box.appendChild(buildCardTable(generateCardForMode(state.mode), { interactive: false }));
-      sheet.appendChild(box);
-    }
+    renderPrintSheet({ sheet: el('print-sheet'), mode: state.mode });
     window.print();
   });
 
@@ -459,6 +433,35 @@ function wireEvents() {
     setAudioStatus(`Chime played (AudioContext: ${ctxState}, voices: ${diag.voiceCount}, default: ${diag.selectedVoiceName})`);
   });
 
+  el('setting-use-voice-pack').addEventListener('change', (e) => {
+    settings.useVoicePack = e.target.checked;
+    saveSettings();
+    renderAll(false);
+  });
+
+  el('import-voice-pack-btn').addEventListener('click', () => el('voice-pack-file').click());
+  el('voice-pack-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      voicePack = parseStudioTakesPack(await file.text());
+      await saveVoicePackToDb(voicePack);
+      renderAll(false);
+      setAudioStatus(`Imported ${voicePack.clipCount} voice clip(s) & ${voicePack.lineCount} custom line(s).`);
+    } catch (err) {
+      setAudioStatus(err instanceof Error ? err.message : 'Failed to import Voice Studio pack.');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  el('clear-voice-pack-btn').addEventListener('click', async () => {
+    voicePack = null;
+    await clearVoicePackFromDb();
+    renderAll(false);
+    setAudioStatus('Cleared custom Voice Studio pack.');
+  });
+
   document.addEventListener('keydown', (e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
     if (e.code === 'Space' || e.code === 'Enter') {
@@ -483,6 +486,13 @@ if (typeof speechSynthesis !== 'undefined' && 'onvoiceschanged' in speechSynthes
 wireEvents();
 renderAll(false);
 syncWakeLock();
+
+loadVoicePackFromDb().then((saved) => {
+  if (saved) {
+    voicePack = saved;
+    renderAll(false);
+  }
+});
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

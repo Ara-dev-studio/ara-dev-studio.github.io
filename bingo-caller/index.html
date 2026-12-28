@@ -235,6 +235,22 @@
             </label>
           </div>
 
+          <div class="setting-row">
+            <div>
+              <strong>ARA Voice Studio Pack</strong>
+              <p id="voice-pack-status" class="muted-hint">Record in ARAssistant → ARA Voice Studio, download <code>bingo-caller-takes.json</code>, and import here.</p>
+            </div>
+            <div class="btn-row">
+              <input id="voice-pack-file" type="file" accept=".json,application/json" hidden />
+              <label class="toggle-chip">
+                <input id="setting-use-voice-pack" type="checkbox" checked />
+                <span>Use Recorded Voices</span>
+              </label>
+              <button id="import-voice-pack-btn" class="ctrl-btn" type="button">Import Voice Pack</button>
+              <button id="clear-voice-pack-btn" class="ctrl-btn danger" type="button" hidden>Clear Pack</button>
+            </div>
+          </div>
+
           <p class="shortcut-hint muted-hint">
             Keyboard shortcuts: <kbd>Space</kbd> / <kbd>Enter</kbd> Call Next · <kbd>R</kbd> Repeat · <kbd>Z</kbd> Undo
           </p>

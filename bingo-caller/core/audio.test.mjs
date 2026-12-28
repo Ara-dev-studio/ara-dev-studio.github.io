@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { selectPreferredVoice, scheduleTone, speakText, cancelSpeech } from './audio.mjs';
+import { selectPreferredVoice, scheduleTone, speakText, cancelSpeech, playRecordedClip } from './audio.mjs';
 
 describe('audio.mjs', () => {
   const origWindow = globalThis.window;
@@ -98,5 +98,38 @@ describe('audio.mjs', () => {
 
     await new Promise((r) => setTimeout(r, 70));
     assert.deepEqual(calls, ['cancel', 'cancel', 'resume', 'speak:Two Fat Ladies, number 88']);
+  });
+
+  it('plays recorded Voice Studio clips and falls back cleanly on error', async () => {
+    const origAudio = globalThis.Audio;
+    const events = [];
+    globalThis.Audio = class {
+      constructor(src) {
+        this.src = src;
+      }
+      async play() {
+        events.push(`play:${this.src}`);
+      }
+      pause() {
+        events.push('pause');
+      }
+    };
+
+    try {
+      const ok = await playRecordedClip('data:audio/webm;base64,QUJD');
+      assert.equal(ok, true);
+      assert.deepEqual(events, ['play:data:audio/webm;base64,QUJD']);
+
+      globalThis.Audio = class {
+        async play() {
+          throw new Error('blocked');
+        }
+      };
+      const fail = await playRecordedClip('data:audio/webm;base64,QUJD');
+      assert.equal(fail, false);
+    } finally {
+      if (origAudio === undefined) delete globalThis.Audio;
+      else globalThis.Audio = origAudio;
+    }
   });
 });

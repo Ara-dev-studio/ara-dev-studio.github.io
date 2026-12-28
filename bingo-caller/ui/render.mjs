@@ -1,4 +1,5 @@
 import { MODES, getLetterFor75, getBallCallout, formatBallLabel } from '../core/calls.mjs';
+import { generateCardForMode } from '../core/cards.mjs';
 
 export function escapeHtml(str) {
   return String(str)
@@ -187,7 +188,7 @@ export function renderStageSelectors({ stageSel, prizeSel, state }) {
   }
 }
 
-export function renderCallerStage({ el, state, animateBall }) {
+export function renderCallerStage({ el, state, animateBall, customLines = null }) {
   const modeCfg = MODES[state.mode];
   const total = modeCfg.max - modeCfg.min + 1;
   const latest = state.called[state.called.length - 1] ?? null;
@@ -213,7 +214,7 @@ export function renderCallerStage({ el, state, animateBall }) {
   } else {
     letterEl.textContent = state.mode === '75' ? getLetterFor75(latest) : '';
     numEl.textContent = String(latest);
-    calloutEl.textContent = getBallCallout(latest, state.mode);
+    calloutEl.textContent = (customLines && customLines[latest]) || getBallCallout(latest, state.mode);
     if (animateBall) {
       void ballEl.offsetWidth;
       ballEl.classList.add('pop');
@@ -235,5 +236,84 @@ export function renderCallerStage({ el, state, animateBall }) {
       chip.textContent = formatBallLabel(n, state.mode);
       recentWrap.appendChild(chip);
     }
+  }
+}
+
+export function renderVoicePackStatus({ statusEl, clearBtn, toggleEl, voicePack, useVoicePack }) {
+  if (toggleEl) toggleEl.checked = Boolean(useVoicePack);
+  if (!statusEl) return;
+  if (voicePack) {
+    statusEl.textContent = `Loaded: ${voicePack.clipCount} recorded voice clip(s), ${voicePack.lineCount} custom line(s).`;
+    if (clearBtn) clearBtn.hidden = false;
+  } else {
+    statusEl.innerHTML = 'Record in ARAssistant → ARA Voice Studio, download <code>bingo-caller-takes.json</code>, and import here.';
+    if (clearBtn) clearBtn.hidden = true;
+  }
+}
+
+export function renderSettingsPanel({ el, state, settings, voicePack }) {
+  el('setting-mode').value = state.mode;
+  el('setting-call-style').value = state.callStyle;
+  el('setting-voice-enabled').checked = settings.voiceEnabled;
+  el('setting-sound-enabled').checked = settings.soundEnabled;
+  el('setting-wake-lock').checked = settings.wakeLockEnabled;
+  el('setting-voice-rate').value = String(settings.voiceRate);
+  el('auto-pace-select').value = String(settings.autoPaceSec);
+
+  el('voice-toggle-btn').setAttribute('aria-pressed', String(settings.voiceEnabled));
+  el('sound-toggle-btn').setAttribute('aria-pressed', String(settings.soundEnabled));
+  renderVoicePackStatus({
+    statusEl: el('voice-pack-status'),
+    clearBtn: el('clear-voice-pack-btn'),
+    toggleEl: el('setting-use-voice-pack'),
+    voicePack,
+    useVoicePack: settings.useVoicePack,
+  });
+}
+
+export function populateVoiceOptions({ sel, voices, selectedURI }) {
+  sel.innerHTML = '';
+  const def = document.createElement('option');
+  def.value = '';
+  def.textContent = voices.length ? 'Auto (Best English Voice)' : 'Default System Voice';
+  sel.appendChild(def);
+
+  for (const v of voices) {
+    const opt = document.createElement('option');
+    opt.value = v.voiceURI;
+    opt.textContent = `${v.name} (${v.lang})`;
+    opt.selected = v.voiceURI === selectedURI;
+    sel.appendChild(opt);
+  }
+}
+
+export function renderClaimResult({ box, winnerForm, res }) {
+  box.hidden = false;
+  box.className = `claim-result ${res.valid ? 'valid' : 'invalid'}`;
+  if (res.valid) {
+    box.innerHTML = `<strong>✅ VALID BINGO!</strong> All ${res.matched.length} numbers have been called (${res.matched.join(', ')}).`;
+    winnerForm.hidden = false;
+    return res.uniqueNumbers;
+  }
+  winnerForm.hidden = true;
+  const reasons = [];
+  if (!res.uniqueNumbers.length && !res.invalidTokens.length) reasons.push('Enter at least one number.');
+  if (res.missing.length) reasons.push(`Not called yet: ${res.missing.join(', ')}`);
+  if (res.outOfRange.length) reasons.push(`Out of range: ${res.outOfRange.join(', ')}`);
+  if (res.invalidTokens.length) reasons.push(`Invalid entries: ${res.invalidTokens.join(', ')}`);
+  box.innerHTML = `<strong>❌ NOT VALID YET</strong><br>${escapeHtml(reasons.join(' · '))}`;
+  return [];
+}
+
+export function renderPrintSheet({ sheet, mode }) {
+  sheet.innerHTML = '';
+  for (let i = 1; i <= 4; i += 1) {
+    const box = document.createElement('div');
+    box.className = 'print-card-box';
+    const title = document.createElement('h3');
+    title.textContent = `ARA Bingo — ${MODES[mode].label} · Card #${i}`;
+    box.appendChild(title);
+    box.appendChild(buildCardTable(generateCardForMode(mode), { interactive: false }));
+    sheet.appendChild(box);
   }
 }

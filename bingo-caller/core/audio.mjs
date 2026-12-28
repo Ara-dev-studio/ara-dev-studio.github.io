@@ -30,6 +30,7 @@ const NOVELTY_VOICES = new Set([
 ]);
 
 let sharedCtx = null;
+let activeClipAudio = null;
 const activeUtterances = new Set();
 let speechGeneration = 0;
 let pendingSpeakTimer = null;
@@ -256,6 +257,47 @@ export function speakText(text, { enabled = true, voiceURI = '', rate = 0.98, on
     }, 40);
   } else {
     enqueueUtterance();
+  }
+}
+
+export function stopRecordedClip() {
+  if (activeClipAudio) {
+    try {
+      activeClipAudio.pause();
+      activeClipAudio.currentTime = 0;
+    } catch {
+      // Ignore cleanup errors.
+    }
+    activeClipAudio = null;
+  }
+}
+
+/**
+ * Plays a recorded Voice Studio clip data URL. Returns true if playback started.
+ * @param {string} dataUrl
+ * @param {{ enabled?: boolean, onStatus?: (s: { state: string, message: string }) => void }} [opts]
+ * @returns {Promise<boolean>}
+ */
+export async function playRecordedClip(dataUrl, { enabled = true, onStatus } = {}) {
+  if (!enabled || !dataUrl || typeof Audio === 'undefined') return false;
+  stopRecordedClip();
+  cancelSpeech();
+  try {
+    const audio = new Audio(dataUrl);
+    activeClipAudio = audio;
+    audio.onended = () => {
+      if (activeClipAudio === audio) activeClipAudio = null;
+      onStatus?.({ state: 'ended', message: 'Played custom Voice Studio clip' });
+    };
+    audio.onerror = () => {
+      if (activeClipAudio === audio) activeClipAudio = null;
+    };
+    await audio.play();
+    onStatus?.({ state: 'speaking', message: 'Playing custom Voice Studio clip' });
+    return true;
+  } catch {
+    if (activeClipAudio) activeClipAudio = null;
+    return false;
   }
 }
 
