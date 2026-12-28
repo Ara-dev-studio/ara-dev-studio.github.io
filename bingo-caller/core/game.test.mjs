@@ -114,6 +114,13 @@ describe('game.mjs', () => {
     assert.equal(deserializeState('not json'), null);
     assert.equal(deserializeState('{"mode":"999"}'), null);
     assert.equal(deserializeState('{"mode":"30","called":[1],"remaining":[1]}'), null);
+
+    // Sanitizes malformed winner entries without crashing
+    const withBadWinner = JSON.parse(raw);
+    withBadWinner.winners = [null, { player: 'Dad', prize: 'Full House', calledCount: 12, timestamp: 1000 }, { bad: true }];
+    const sanitized = deserializeState(JSON.stringify(withBadWinner));
+    assert.equal(sanitized?.winners.length, 1);
+    assert.equal(sanitized?.winners[0].player, 'Dad');
   });
 
   it('clamps out-of-range and non-finite RNG values in drawNextBall', () => {

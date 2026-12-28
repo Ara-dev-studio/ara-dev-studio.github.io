@@ -44,28 +44,48 @@ export function parseStudioTakesPack(jsonString) {
     throw new Error('Invalid JSON file. Export bingo-caller-takes.json from ARA Voice Studio.');
   }
 
-  if (!parsed || typeof parsed !== 'object' || !parsed.takes || typeof parsed.takes !== 'object') {
-    throw new Error('Missing "takes" object. Expected an ARA Voice Studio takes JSON file.');
+  const hasTakes = parsed && typeof parsed === 'object' && parsed.takes && typeof parsed.takes === 'object';
+  const scriptArr = Array.isArray(parsed?.scriptLines)
+    ? parsed.scriptLines
+    : Array.isArray(parsed?.lines)
+      ? parsed.lines
+      : null;
+
+  if (!parsed || typeof parsed !== 'object' || (!hasTakes && !scriptArr)) {
+    throw new Error('Missing "takes" or "scriptLines". Expected an ARA Voice Studio JSON file.');
   }
 
   const defaultMime = typeof parsed.mime === 'string' && parsed.mime.trim() ? parsed.mime.trim() : 'audio/webm';
   const clips = {};
   const customLines = {};
 
-  for (const [key, entry] of Object.entries(parsed.takes)) {
-    const num = parseBallKey(key);
-    if (num === null || !entry || typeof entry !== 'object') continue;
+  if (hasTakes) {
+    for (const [key, entry] of Object.entries(parsed.takes)) {
+      const num = parseBallKey(key);
+      if (num === null || !entry || typeof entry !== 'object') continue;
 
-    if (typeof entry.audio === 'string' && entry.audio.trim().length >= 8) {
-      clips[num] = {
-        audio: entry.audio.trim(),
-        mime: typeof entry.mime === 'string' && entry.mime.trim() ? entry.mime.trim() : defaultMime,
-      };
+      if (typeof entry.audio === 'string' && entry.audio.trim().length >= 8) {
+        clips[num] = {
+          audio: entry.audio.trim(),
+          mime: typeof entry.mime === 'string' && entry.mime.trim() ? entry.mime.trim() : defaultMime,
+        };
+      }
+
+      const lineText = typeof entry.text === 'string' ? entry.text.trim() : '';
+      if (lineText) {
+        customLines[num] = lineText;
+      }
     }
+  }
 
-    const lineText = typeof entry.text === 'string' ? entry.text.trim() : '';
-    if (lineText) {
-      customLines[num] = lineText;
+  if (scriptArr) {
+    for (const item of scriptArr) {
+      if (!item || typeof item !== 'object') continue;
+      const num = parseBallKey(item.key);
+      const lineText = typeof item.text === 'string' ? item.text.trim() : '';
+      if (num !== null && lineText) {
+        customLines[num] = lineText;
+      }
     }
   }
 
@@ -135,7 +155,12 @@ export async function loadVoicePackFromDb() {
       const req = tx.objectStore(STORE_NAME).get(ACTIVE_KEY);
       req.onsuccess = () => {
         db.close();
-        resolve(req.result || null);
+        const res = req.result;
+        if (res && typeof res === 'object' && res.clips && res.customLines) {
+          resolve(res);
+        } else {
+          resolve(null);
+        }
       };
       req.onerror = () => {
         db.close();

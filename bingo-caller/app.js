@@ -10,10 +10,8 @@ import {
   recordWinner,
   setStage,
   setCallStyle,
-  serializeState,
-  deserializeState,
 } from './core/game.mjs';
-import { generateCardForMode, evaluateCardProgress } from './core/cards.mjs';
+import { generateCardForMode } from './core/cards.mjs';
 import {
   playDrawChime,
   playUndoTick,
@@ -35,9 +33,17 @@ import {
   clearVoicePackFromDb,
 } from './core/voicePack.mjs';
 import {
+  resolveShortcutAction,
+  loadSettingsFromStorage,
+  saveSettingsToStorage,
+  loadGameFromStorage,
+  saveGameToStorage,
+  loadCardFromStorage,
+  saveCardToStorage,
+} from './core/persistence.mjs';
+import {
   launchConfetti,
   renderMasterBoard,
-  buildCardTable,
   renderWinnersList,
   renderStageSelectors,
   renderCallerStage,
@@ -45,61 +51,25 @@ import {
   populateVoiceOptions,
   renderClaimResult,
   renderPrintSheet,
+  renderPlayerCardPanel,
+  openNewGameDialog,
+  updateWakeLock,
+  setAutoUiState,
 } from './ui/render.mjs';
 
-const STORAGE_KEY = 'ara-bingo-caller-v1';
-const SETTINGS_KEY = 'ara-bingo-settings-v1';
+const saveSettings = () => saveSettingsToStorage(settings);
+const saveGame = () => saveGameToStorage(state);
+const saveCard = () => saveCardToStorage(playerCard, dabbedSet);
 
-const defaultSettings = {
-  voiceEnabled: true,
-  soundEnabled: true,
-  wakeLockEnabled: true,
-  useVoicePack: true,
-  voiceURI: '',
-  voiceRate: 0.98,
-  autoPaceSec: 6,
-};
-
-function loadSettings() {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...defaultSettings };
-    return { ...defaultSettings, ...JSON.parse(raw) };
-  } catch {
-    return { ...defaultSettings };
-  }
-}
-
-function saveSettings() {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage quota errors.
-  }
-}
-
-function loadGame() {
-  try {
-    return deserializeState(localStorage.getItem(STORAGE_KEY)) || createGame({ mode: '90' });
-  } catch {
-    return createGame({ mode: '90' });
-  }
-}
-
-function saveGame() {
-  try {
-    localStorage.setItem(STORAGE_KEY, serializeState(state));
-  } catch {
-    // Ignore storage quota errors.
-  }
-}
-
-let state = loadGame();
-let settings = loadSettings();
+let state = loadGameFromStorage();
+let settings = loadSettingsFromStorage();
 let voicePack = null;
-let playerCard = generateCardForMode(state.mode);
-let dabbedSet = new Set();
+const initialCard = loadCardFromStorage(state.mode);
+let playerCard = initialCard.card;
+let dabbedSet = initialCard.dabbedSet;
 let lastVerifiedNumbers = [];
+let pendingResetMode = null;
+let announceGen = 0;
 let autoTimer = null;
 let autoElapsedMs = 0;
 let wakeLockSentinel = null;
@@ -112,20 +82,23 @@ function setAudioStatus(message) {
 
 async function announceBall(ball) {
   if (!ball) return;
+  const gen = ++announceGen;
   playDrawChime(settings.soundEnabled);
   if (!settings.voiceEnabled) return;
   const clip = settings.useVoicePack && voicePack?.clips?.[ball];
   if (clip) {
-    const played = await playRecordedClip(buildClipDataUrl(clip), {
+    const status = await playRecordedClip(buildClipDataUrl(clip), {
       enabled: true,
       onStatus: ({ message }) => setAudioStatus(message),
     });
-    if (played) return;
+    if (status === 'played' || status === 'aborted' || gen !== announceGen || !settings.voiceEnabled) {
+      return;
+    }
   }
   const customLine = settings.useVoicePack && voicePack?.customLines?.[ball];
   const phrase = customLine || formatSpokenCall(ball, state.mode, state.callStyle);
   speakText(phrase, {
-    enabled: true,
+    enabled: settings.voiceEnabled,
     voiceURI: settings.voiceURI,
     rate: settings.voiceRate,
     onStatus: ({ message }) => setAudioStatus(message),
@@ -138,31 +111,22 @@ function stopAutoCall() {
     autoTimer = null;
   }
   autoElapsedMs = 0;
-  el('auto-toggle-btn').setAttribute('aria-pressed', 'false');
-  el('auto-toggle-btn').textContent = '▶ Auto';
-  el('auto-progress-wrap').hidden = true;
-  el('auto-progress-bar').style.width = '0%';
+  setAutoUiState({ btn: el('auto-toggle-btn'), progressWrap: el('auto-progress-wrap'), progressBar: el('auto-progress-bar'), running: false });
 }
 
 function startAutoCall() {
   if (!state.remaining.length) return;
   stopAutoCall();
-  el('auto-toggle-btn').setAttribute('aria-pressed', 'true');
-  el('auto-toggle-btn').textContent = '⏸ Pause';
-  el('auto-progress-wrap').hidden = false;
-
+  setAutoUiState({ btn: el('auto-toggle-btn'), progressWrap: el('auto-progress-wrap'), progressBar: el('auto-progress-bar'), running: true });
   const intervalMs = Math.max(2000, Number(settings.autoPaceSec || 6) * 1000);
   const tickMs = 100;
   autoTimer = setInterval(() => {
     autoElapsedMs += tickMs;
-    const pct = Math.min(100, (autoElapsedMs / intervalMs) * 100);
-    el('auto-progress-bar').style.width = `${pct}%`;
+    el('auto-progress-bar').style.width = `${Math.min(100, (autoElapsedMs / intervalMs) * 100)}%`;
     if (autoElapsedMs >= intervalMs) {
       autoElapsedMs = 0;
       handleCallNext();
-      if (!state.remaining.length) {
-        stopAutoCall();
-      }
+      if (!state.remaining.length) stopAutoCall();
     }
   }, tickMs);
 }
@@ -182,6 +146,7 @@ function handleCallNext() {
 
 function handleUndo() {
   stopAutoCall();
+  announceGen += 1;
   const res = undoLastBall(state);
   if (res.undone === null) return;
   state = res.state;
@@ -201,9 +166,10 @@ function handleRepeat() {
 
 function resetGame(nextMode = state.mode) {
   stopAutoCall();
+  announceGen += 1;
   stopRecordedClip();
   cancelSpeech();
-  const prevWinners = nextMode === state.mode ? state.winners : [];
+  const prevWinners = state.winners;
   state = createGame({ mode: nextMode, callStyle: state.callStyle });
   state.winners = prevWinners;
   playerCard = generateCardForMode(state.mode);
@@ -211,74 +177,58 @@ function resetGame(nextMode = state.mode) {
   lastVerifiedNumbers = [];
   el('claim-result').hidden = true;
   el('winner-form').hidden = true;
+  saveCard();
   saveGame();
   renderAll(false);
 }
 
-async function syncWakeLock() {
-  const badge = el('wake-badge');
-  if (!('wakeLock' in navigator)) {
-    badge.hidden = true;
+function requestNewGame(nextMode = state.mode) {
+  if (state.called.length === 0) {
+    resetGame(nextMode);
     return;
   }
-  if (settings.wakeLockEnabled && document.visibilityState === 'visible') {
-    try {
-      if (!wakeLockSentinel) {
-        wakeLockSentinel = await navigator.wakeLock.request('screen');
-        wakeLockSentinel.addEventListener('release', () => {
-          wakeLockSentinel = null;
-          badge.hidden = true;
-        });
-      }
-      badge.hidden = false;
-    } catch {
-      badge.hidden = true;
-    }
-  } else if (wakeLockSentinel) {
-    await wakeLockSentinel.release().catch(() => {});
-    wakeLockSentinel = null;
-    badge.hidden = true;
-  }
+  pendingResetMode = nextMode;
+  openNewGameDialog({
+    dialog: el('new-game-dialog'),
+    titleEl: el('new-game-dialog-title'),
+    msgEl: el('new-game-dialog-msg'),
+    targetMode: nextMode,
+    currentMode: state.mode,
+  });
+}
+
+async function syncWakeLock() {
+  wakeLockSentinel = await updateWakeLock({
+    enabled: settings.wakeLockEnabled,
+    badge: el('wake-badge'),
+    currentSentinel: wakeLockSentinel,
+  });
 }
 
 function renderPlayerCard() {
-  const wrap = el('player-card-wrap');
-  wrap.innerHTML = '';
-  wrap.appendChild(
-    buildCardTable(playerCard, {
-      interactive: true,
-      dabbedSet,
-      onToggle: (val) => {
-        if (dabbedSet.has(val)) dabbedSet.delete(val);
-        else dabbedSet.add(val);
-        renderPlayerCard();
-      },
-    })
-  );
-
-  const progress = evaluateCardProgress(playerCard, dabbedSet);
-  const parts = [`${progress.dabbedCount}/${progress.totalNumbers} dabbed`];
-  if (progress.isFullHouse) {
-    parts.push('🏆 FULL HOUSE!');
-  } else if (progress.completedLines > 0) {
-    parts.push(`✨ ${progress.completedLines} Line${progress.completedLines > 1 ? 's' : ''} complete`);
-  }
-  el('card-progress-text').textContent = parts.join(' · ');
+  renderPlayerCardPanel({
+    wrap: el('player-card-wrap'),
+    progressEl: el('card-progress-text'),
+    playerCard,
+    dabbedSet,
+    onToggle: (val) => {
+      if (dabbedSet.has(val)) dabbedSet.delete(val);
+      else dabbedSet.add(val);
+      saveCard();
+      renderPlayerCard();
+    },
+  });
 }
 
-function renderSettings() {
-  renderSettingsPanel({ el, state, settings, voicePack });
-}
-
-function populateVoices() {
-  populateVoiceOptions({ sel: el('setting-voice-uri'), voices: getAvailableVoices(), selectedURI: settings.voiceURI });
-}
+const renderSettings = () => renderSettingsPanel({ el, state, settings, voicePack });
+const populateVoices = () => populateVoiceOptions({ sel: el('setting-voice-uri'), voices: getAvailableVoices(), selectedURI: settings.voiceURI });
 
 function renderAll(animateBall = false) {
+  const customLines = settings.useVoicePack ? voicePack?.customLines : null;
   renderStageSelectors({ stageSel: el('stage-select'), prizeSel: el('winner-prize-select'), state });
-  renderCallerStage({ el, state, animateBall, customLines: settings.useVoicePack ? voicePack?.customLines : null });
-  renderMasterBoard({ board: el('master-board'), hintEl: el('board-hint'), state });
-  renderWinnersList({ countEl: el('winners-count'), listEl: el('winners-list'), winners: state.winners });
+  renderCallerStage({ el, state, animateBall, customLines });
+  renderMasterBoard({ board: el('master-board'), hintEl: el('board-hint'), state, customLines });
+  renderWinnersList({ countEl: el('winners-count'), listEl: el('winners-list'), clearBtn: el('clear-winners-btn'), winners: state.winners });
   renderPlayerCard();
   renderSettings();
 }
@@ -321,12 +271,16 @@ function wireEvents() {
   el('mode-pill').addEventListener('click', () => {
     const order = ['90', '75', '30'];
     const next = order[(order.indexOf(state.mode) + 1) % order.length];
-    resetGame(next);
+    requestNewGame(next);
   });
 
   el('voice-toggle-btn').addEventListener('click', () => {
     settings.voiceEnabled = !settings.voiceEnabled;
-    if (!settings.voiceEnabled) cancelSpeech();
+    if (!settings.voiceEnabled) {
+      announceGen += 1;
+      stopRecordedClip();
+      cancelSpeech();
+    }
     saveSettings();
     renderSettings();
   });
@@ -337,11 +291,21 @@ function wireEvents() {
     renderSettings();
   });
 
-  el('new-game-btn').addEventListener('click', () => el('new-game-dialog').showModal());
-  el('cancel-new-game-btn').addEventListener('click', () => el('new-game-dialog').close());
-  el('confirm-new-game-btn').addEventListener('click', () => {
+  el('new-game-btn').addEventListener('click', () => requestNewGame(state.mode));
+  el('cancel-new-game-btn').addEventListener('click', () => {
+    pendingResetMode = null;
+    el('setting-mode').value = state.mode;
     el('new-game-dialog').close();
-    resetGame(state.mode);
+  });
+  el('new-game-dialog').addEventListener('cancel', () => {
+    pendingResetMode = null;
+    el('setting-mode').value = state.mode;
+  });
+  el('confirm-new-game-btn').addEventListener('click', () => {
+    const target = pendingResetMode || state.mode;
+    pendingResetMode = null;
+    el('new-game-dialog').close();
+    resetGame(target);
   });
 
   el('verify-claim-btn').addEventListener('click', () => {
@@ -367,19 +331,37 @@ function wireEvents() {
     saveGame();
     el('winner-name-input').value = '';
     el('winner-form').hidden = true;
-    renderWinnersList({ countEl: el('winners-count'), listEl: el('winners-list'), winners: state.winners });
+    renderWinnersList({
+      countEl: el('winners-count'),
+      listEl: el('winners-list'),
+      clearBtn: el('clear-winners-btn'),
+      winners: state.winners,
+    });
     launchConfetti(el('confetti-canvas'));
     playWinFanfare(settings.soundEnabled);
+  });
+
+  el('clear-winners-btn').addEventListener('click', () => {
+    state = { ...state, winners: [] };
+    saveGame();
+    renderWinnersList({
+      countEl: el('winners-count'),
+      listEl: el('winners-list'),
+      clearBtn: el('clear-winners-btn'),
+      winners: state.winners,
+    });
   });
 
   el('new-card-btn').addEventListener('click', () => {
     playerCard = generateCardForMode(state.mode);
     dabbedSet = new Set();
+    saveCard();
     renderPlayerCard();
   });
 
   el('clear-dabs-btn').addEventListener('click', () => {
     dabbedSet = new Set();
+    saveCard();
     renderPlayerCard();
   });
 
@@ -388,13 +370,18 @@ function wireEvents() {
     window.print();
   });
 
-  el('setting-mode').addEventListener('change', (e) => resetGame(e.target.value));
+  el('setting-mode').addEventListener('change', (e) => requestNewGame(e.target.value));
   el('setting-call-style').addEventListener('change', (e) => {
     state = setCallStyle(state, e.target.value);
     saveGame();
   });
   el('setting-voice-enabled').addEventListener('change', (e) => {
     settings.voiceEnabled = e.target.checked;
+    if (!settings.voiceEnabled) {
+      announceGen += 1;
+      stopRecordedClip();
+      cancelSpeech();
+    }
     saveSettings();
     renderSettings();
   });
@@ -463,15 +450,23 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-    if (e.code === 'Space' || e.code === 'Enter') {
-      if (!el('view-caller').hidden) {
-        e.preventDefault();
-        handleCallNext();
-      }
-    } else if (e.key === 'r' || e.key === 'R') {
+    const action = resolveShortcutAction({
+      code: e.code,
+      key: e.key,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      repeat: e.repeat,
+      dialogOpen: el('new-game-dialog').open,
+      callerViewHidden: el('view-caller').hidden,
+      activeTagName: document.activeElement?.tagName,
+    });
+    if (action === 'call-next') {
+      e.preventDefault();
+      handleCallNext();
+    } else if (action === 'repeat') {
       handleRepeat();
-    } else if (e.key === 'z' || e.key === 'Z') {
+    } else if (action === 'undo') {
       handleUndo();
     }
   });

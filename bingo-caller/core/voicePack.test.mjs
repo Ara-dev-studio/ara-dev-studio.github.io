@@ -38,6 +38,35 @@ describe('voicePack.mjs', () => {
     assert.equal(buildClipDataUrl(pack.clips[88]), 'data:audio/mp4;base64,MTIzNDU2Nzg5MA==');
   });
 
+  it('merges scriptLines for unrecorded numbers and supports standalone script JSON', () => {
+    const combined = parseStudioTakesPack(
+      JSON.stringify({
+        ep: 'bingo-caller',
+        takes: {
+          'ball-1': { audio: 'QUJDREVGR0hJSg==', text: 'Old text' },
+        },
+        scriptLines: [
+          { key: 'ball-1', text: 'Updated custom rhyme 1' },
+          { key: 'ball-2', text: 'Unrecorded custom rhyme 2' },
+        ],
+      })
+    );
+    assert.equal(combined.clipCount, 1);
+    assert.equal(combined.lineCount, 2);
+    assert.equal(combined.customLines[1], 'Updated custom rhyme 1');
+    assert.equal(combined.customLines[2], 'Unrecorded custom rhyme 2');
+
+    const scriptOnly = parseStudioTakesPack(
+      JSON.stringify({
+        ep: 'bingo-caller',
+        lines: [{ key: 'ball-7', text: 'Lucky 7 family call' }],
+      })
+    );
+    assert.equal(scriptOnly.clipCount, 0);
+    assert.equal(scriptOnly.lineCount, 1);
+    assert.equal(scriptOnly.customLines[7], 'Lucky 7 family call');
+  });
+
   it('rejects invalid JSON or empty takes', () => {
     assert.throws(() => parseStudioTakesPack('not json'), /Invalid JSON/);
     assert.throws(() => parseStudioTakesPack('{"takes":{}}'), /No bingo number recordings/);

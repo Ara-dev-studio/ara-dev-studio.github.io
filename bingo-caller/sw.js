@@ -14,6 +14,7 @@ const ASSETS = [
   './core/audio.mjs',
   './core/rng.mjs',
   './core/voicePack.mjs',
+  './core/persistence.mjs',
 ];
 
 function isAppShellRequest(request, url) {

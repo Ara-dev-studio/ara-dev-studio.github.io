@@ -205,11 +205,30 @@ export function evaluateCardProgress(card, dabbedSet) {
     if (diag2) completedLines += 1;
   }
 
+  let hasFourCorners = false;
+  let hasXPattern = false;
+  if (mode === '75' && grid.length === 5) {
+    hasFourCorners =
+      isMarked(grid[0][0]) &&
+      isMarked(grid[0][4]) &&
+      isMarked(grid[4][0]) &&
+      isMarked(grid[4][4]);
+    let d1 = true;
+    let d2 = true;
+    for (let i = 0; i < 5; i += 1) {
+      if (!isMarked(grid[i][i])) d1 = false;
+      if (!isMarked(grid[i][4 - i])) d2 = false;
+    }
+    hasXPattern = d1 && d2;
+  }
+
   return {
     mode,
     completedLines,
     totalLines,
     isFullHouse: totalNumbers > 0 && dabbedCount === totalNumbers,
+    hasFourCorners,
+    hasXPattern,
     dabbedCount,
     totalNumbers,
   };

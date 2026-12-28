@@ -158,5 +158,15 @@ describe('cards.mjs', () => {
     const diag = evaluateCardProgress(card75, new Set([1, 17, 49, 65]));
     assert.equal(diag.completedLines, 1);
     assert.equal(diag.isFullHouse, false);
+    assert.equal(diag.hasFourCorners, false);
+    assert.equal(diag.hasXPattern, false);
+
+    const corners = evaluateCardProgress(card75, new Set([1, 61, 5, 65]));
+    assert.equal(corners.hasFourCorners, true);
+    assert.equal(corners.hasXPattern, false);
+
+    const xPattern = evaluateCardProgress(card75, new Set([1, 17, 49, 65, 61, 47, 19, 5]));
+    assert.equal(xPattern.hasFourCorners, true);
+    assert.equal(xPattern.hasXPattern, true);
   });
 });

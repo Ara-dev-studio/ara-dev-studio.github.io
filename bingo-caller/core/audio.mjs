@@ -31,6 +31,7 @@ const NOVELTY_VOICES = new Set([
 
 let sharedCtx = null;
 let activeClipAudio = null;
+let clipGeneration = 0;
 const activeUtterances = new Set();
 let speechGeneration = 0;
 let pendingSpeakTimer = null;
@@ -202,6 +203,7 @@ export function speakText(text, { enabled = true, voiceURI = '', rate = 0.98, on
     return;
   }
 
+  stopRecordedClip();
   const synth = window.speechSynthesis;
   const gen = ++speechGeneration;
   if (pendingSpeakTimer !== null) {
@@ -261,6 +263,7 @@ export function speakText(text, { enabled = true, voiceURI = '', rate = 0.98, on
 }
 
 export function stopRecordedClip() {
+  clipGeneration += 1;
   if (activeClipAudio) {
     try {
       activeClipAudio.pause();
@@ -273,31 +276,41 @@ export function stopRecordedClip() {
 }
 
 /**
- * Plays a recorded Voice Studio clip data URL. Returns true if playback started.
+ * Plays a recorded Voice Studio clip data URL.
+ * Returns `'played'` when started, `'aborted'` if superseded/stopped, or `'failed'` to fall back to TTS.
  * @param {string} dataUrl
  * @param {{ enabled?: boolean, onStatus?: (s: { state: string, message: string }) => void }} [opts]
- * @returns {Promise<boolean>}
+ * @returns {Promise<'played'|'aborted'|'failed'>}
  */
 export async function playRecordedClip(dataUrl, { enabled = true, onStatus } = {}) {
-  if (!enabled || !dataUrl || typeof Audio === 'undefined') return false;
+  if (!enabled || !dataUrl || typeof Audio === 'undefined') return 'failed';
   stopRecordedClip();
   cancelSpeech();
+  const gen = ++clipGeneration;
+  let audio = null;
   try {
-    const audio = new Audio(dataUrl);
+    audio = new Audio(dataUrl);
     activeClipAudio = audio;
     audio.onended = () => {
       if (activeClipAudio === audio) activeClipAudio = null;
-      onStatus?.({ state: 'ended', message: 'Played custom Voice Studio clip' });
+      if (gen === clipGeneration) {
+        onStatus?.({ state: 'ended', message: 'Played custom Voice Studio clip' });
+      }
     };
     audio.onerror = () => {
       if (activeClipAudio === audio) activeClipAudio = null;
     };
     await audio.play();
+    if (gen !== clipGeneration) {
+      if (activeClipAudio === audio) activeClipAudio = null;
+      try { audio.pause(); } catch { /* ignore */ }
+      return 'aborted';
+    }
     onStatus?.({ state: 'speaking', message: 'Playing custom Voice Studio clip' });
-    return true;
+    return 'played';
   } catch {
-    if (activeClipAudio) activeClipAudio = null;
-    return false;
+    if (audio && activeClipAudio === audio) activeClipAudio = null;
+    return gen !== clipGeneration ? 'aborted' : 'failed';
   }
 }
 

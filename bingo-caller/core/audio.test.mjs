@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { selectPreferredVoice, scheduleTone, speakText, cancelSpeech, playRecordedClip } from './audio.mjs';
+import { selectPreferredVoice, scheduleTone, speakText, cancelSpeech, playRecordedClip, stopRecordedClip } from './audio.mjs';
 
 describe('audio.mjs', () => {
   const origWindow = globalThis.window;
@@ -100,7 +100,7 @@ describe('audio.mjs', () => {
     assert.deepEqual(calls, ['cancel', 'cancel', 'resume', 'speak:Two Fat Ladies, number 88']);
   });
 
-  it('plays recorded Voice Studio clips and falls back cleanly on error', async () => {
+  it('plays recorded Voice Studio clips, distinguishes aborted from failed, and falls back cleanly', async () => {
     const origAudio = globalThis.Audio;
     const events = [];
     globalThis.Audio = class {
@@ -117,16 +117,28 @@ describe('audio.mjs', () => {
 
     try {
       const ok = await playRecordedClip('data:audio/webm;base64,QUJD');
-      assert.equal(ok, true);
+      assert.equal(ok, 'played');
       assert.deepEqual(events, ['play:data:audio/webm;base64,QUJD']);
 
+      // Interrupted mid-play returns 'aborted' so caller does not trigger zombie TTS
       globalThis.Audio = class {
         async play() {
-          throw new Error('blocked');
+          stopRecordedClip();
+          throw new Error('AbortError');
+        }
+        pause() {}
+      };
+      const aborted = await playRecordedClip('data:audio/webm;base64,QUJD');
+      assert.equal(aborted, 'aborted');
+
+      // Real playback failure returns 'failed' so caller can fall back to TTS
+      globalThis.Audio = class {
+        async play() {
+          throw new Error('NotSupportedError');
         }
       };
       const fail = await playRecordedClip('data:audio/webm;base64,QUJD');
-      assert.equal(fail, false);
+      assert.equal(fail, 'failed');
     } finally {
       if (origAudio === undefined) delete globalThis.Audio;
       else globalThis.Audio = origAudio;

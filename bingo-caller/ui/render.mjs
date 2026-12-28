@@ -1,5 +1,5 @@
 import { MODES, getLetterFor75, getBallCallout, formatBallLabel } from '../core/calls.mjs';
-import { generateCardForMode } from '../core/cards.mjs';
+import { generateCardForMode, evaluateCardProgress } from '../core/cards.mjs';
 
 export function escapeHtml(str) {
   return String(str)
@@ -49,7 +49,7 @@ export function launchConfetti(canvas) {
   requestAnimationFrame(step);
 }
 
-export function renderMasterBoard({ board, hintEl, state }) {
+export function renderMasterBoard({ board, hintEl, state, customLines = null }) {
   const modeCfg = MODES[state.mode];
   const calledSet = new Set(state.called);
   const latest = state.called[state.called.length - 1] ?? null;
@@ -64,10 +64,11 @@ export function renderMasterBoard({ board, hintEl, state }) {
     if (calledSet.has(num)) btn.classList.add('called');
     if (num === latest) btn.classList.add('latest');
     btn.textContent = String(num);
-    btn.title = `${formatBallLabel(num, state.mode)} — ${getBallCallout(num, state.mode)}`;
+    const callout = (customLines && customLines[num]) || getBallCallout(num, state.mode);
+    btn.title = `${formatBallLabel(num, state.mode)} — ${callout}`;
     btn.addEventListener('click', () => {
       const status = calledSet.has(num) ? 'Called' : 'Not called yet';
-      hintEl.textContent = `${formatBallLabel(num, state.mode)}: ${getBallCallout(num, state.mode)} (${status})`;
+      hintEl.textContent = `${formatBallLabel(num, state.mode)}: ${callout} (${status})`;
     });
     return btn;
   };
@@ -141,8 +142,9 @@ export function buildCardTable(card, { interactive = false, dabbedSet = null, on
   return table;
 }
 
-export function renderWinnersList({ countEl, listEl, winners }) {
+export function renderWinnersList({ countEl, listEl, clearBtn = null, winners }) {
   countEl.textContent = String(winners.length);
+  if (clearBtn) clearBtn.hidden = winners.length === 0;
   listEl.innerHTML = '';
 
   if (!winners.length) {
@@ -316,4 +318,58 @@ export function renderPrintSheet({ sheet, mode }) {
     box.appendChild(buildCardTable(generateCardForMode(mode), { interactive: false }));
     sheet.appendChild(box);
   }
+}
+
+export function renderPlayerCardPanel({ wrap, progressEl, playerCard, dabbedSet, onToggle }) {
+  wrap.innerHTML = '';
+  wrap.appendChild(buildCardTable(playerCard, { interactive: true, dabbedSet, onToggle }));
+
+  const progress = evaluateCardProgress(playerCard, dabbedSet);
+  const parts = [`${progress.dabbedCount}/${progress.totalNumbers} dabbed`];
+  if (progress.isFullHouse) {
+    parts.push('🏆 FULL HOUSE!');
+  } else if (progress.completedLines > 0) {
+    parts.push(`✨ ${progress.completedLines} Line${progress.completedLines > 1 ? 's' : ''} complete`);
+  }
+  if (progress.hasFourCorners && !progress.isFullHouse) parts.push('✨ Four Corners');
+  if (progress.hasXPattern && !progress.isFullHouse) parts.push('✨ X Pattern');
+  progressEl.textContent = parts.join(' · ');
+}
+
+export function openNewGameDialog({ dialog, titleEl, msgEl, targetMode, currentMode }) {
+  const isModeChange = targetMode !== currentMode;
+  titleEl.textContent = isModeChange ? `Switch to ${MODES[targetMode].label}?` : 'Start a New Bingo Game?';
+  msgEl.textContent = isModeChange
+    ? 'Switching modes resets the current board. Session winners stay saved.'
+    : 'This clears the current called numbers and resets the board. Session winners stay saved.';
+  dialog.showModal();
+}
+
+export async function updateWakeLock({ enabled, badge, currentSentinel }) {
+  if (!('wakeLock' in navigator)) {
+    badge.hidden = true;
+    return null;
+  }
+  if (enabled && document.visibilityState === 'visible') {
+    try {
+      const sentinel = currentSentinel || (await navigator.wakeLock.request('screen'));
+      badge.hidden = false;
+      return sentinel;
+    } catch {
+      badge.hidden = true;
+      return null;
+    }
+  }
+  if (currentSentinel) {
+    await currentSentinel.release().catch(() => {});
+  }
+  badge.hidden = true;
+  return null;
+}
+
+export function setAutoUiState({ btn, progressWrap, progressBar, running, pct = 0 }) {
+  btn.setAttribute('aria-pressed', String(running));
+  btn.textContent = running ? '⏸ Pause' : '▶ Auto';
+  progressWrap.hidden = !running;
+  progressBar.style.width = `${pct}%`;
 }

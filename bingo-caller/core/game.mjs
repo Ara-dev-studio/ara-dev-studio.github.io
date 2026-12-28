@@ -225,6 +225,21 @@ export function deserializeState(json) {
       if (!Number.isInteger(n) || n < modeConfig.min || n > modeConfig.max) return null;
     }
 
+    const sanitizeWinners = (rawWinners) => {
+      if (!Array.isArray(rawWinners)) return [];
+      return rawWinners
+        .filter((w) => w && typeof w === 'object' && typeof w.player === 'string')
+        .map((w, idx) => ({
+          id: typeof w.id === 'string' && w.id ? w.id : `restored-${idx}`,
+          player: w.player.trim() || 'Family Winner',
+          prize: typeof w.prize === 'string' && w.prize.trim() ? w.prize.trim() : modeConfig.stages[0],
+          numbers: Array.isArray(w.numbers) ? w.numbers.filter((n) => Number.isInteger(n)) : [],
+          calledCount: Number.isFinite(Number(w.calledCount)) ? Number(w.calledCount) : 0,
+          mode: typeof w.mode === 'string' && MODES[w.mode] ? w.mode : modeConfig.id,
+          timestamp: Number.isFinite(Number(w.timestamp)) ? Number(w.timestamp) : 0,
+        }));
+    };
+
     return {
       version: 1,
       mode: modeConfig.id,
@@ -232,7 +247,7 @@ export function deserializeState(json) {
       stage: modeConfig.stages.includes(parsed.stage) ? parsed.stage : modeConfig.stages[0],
       called: parsed.called.slice(),
       remaining: parsed.remaining.slice(),
-      winners: Array.isArray(parsed.winners) ? parsed.winners.slice() : [],
+      winners: sanitizeWinners(parsed.winners),
       startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : null,
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : null,
     };
