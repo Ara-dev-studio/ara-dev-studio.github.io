@@ -1,0 +1,227 @@
+.two-col-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@media (min-width: 820px) {
+  .two-col-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+
+.form-stack,
+.winner-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.form-row > * {
+  flex: 1 1 150px;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.claim-result {
+  margin-top: 0.85rem;
+  padding: 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+}
+
+.claim-result.valid {
+  border-color: rgba(59, 232, 176, 0.6);
+  background: rgba(59, 232, 176, 0.1);
+}
+
+.claim-result.invalid {
+  border-color: rgba(255, 92, 122, 0.6);
+  background: rgba(255, 92, 122, 0.1);
+}
+
+.winners-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.winner-item {
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--cyan);
+}
+
+.player-card-wrap {
+  margin-top: 0.85rem;
+  overflow-x: auto;
+}
+
+.bingo-card {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.bingo-card th {
+  padding: 0.4rem;
+  color: var(--amber);
+  font-weight: 800;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 184, 77, 0.08);
+}
+
+.bingo-card td {
+  border: 1px solid var(--border-soft);
+  text-align: center;
+  padding: 0;
+  height: 52px;
+}
+
+.card-cell-btn {
+  font: inherit;
+  width: 100%;
+  height: 100%;
+  min-height: 50px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.card-cell-btn.blank {
+  background: rgba(255, 255, 255, 0.02);
+  cursor: default;
+}
+
+.card-cell-btn.dabbed {
+  background: rgba(59, 232, 176, 0.24);
+  color: var(--green);
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  cursor: pointer;
+}
+
+.hud-dialog {
+  background: var(--panel-solid);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  max-width: 400px;
+}
+
+.hud-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.confetti-canvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 999;
+}
+
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+  .app-shell,
+  .confetti-canvas,
+  .hud-dialog {
+    display: none !important;
+  }
+  .print-sheet {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 12px;
+  }
+  .print-card-box {
+    border: 2px solid #000000;
+    padding: 10px;
+    page-break-inside: avoid;
+  }
+  .print-card-box h3 {
+    margin: 0 0 6px;
+    font-size: 14px;
+  }
+  .print-card-box .bingo-card th,
+  .print-card-box .bingo-card td {
+    border: 1px solid #333333;
+    color: #000000;
+    height: 36px;
+  }
+  .print-card-box .card-cell-btn {
+    color: #000000;
+    min-height: 34px;
+  }
+}

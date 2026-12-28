@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ARA Dev Bingo Caller — Family Bingo Night</title>
+  <meta name="description" content="Offline-capable family Bingo Caller & interactive card app by ARA Dev. Supports 90-Ball UK, 75-Ball US, and 30-Ball Speed Bingo." />
+  <meta name="theme-color" content="#04080f" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="cards.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <a class="back-link" href="../" title="Back to ARA Dev Hub" aria-label="Back to ARA Dev Hub">← Hub</a>
+        <div class="brand">
+          <img src="icon.svg" alt="" width="28" height="28" />
+          <span>ARA BINGO</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <button id="mode-pill" class="pill-btn" type="button" title="Switch Bingo Mode">90-Ball UK</button>
+        <button id="voice-toggle-btn" class="icon-btn" type="button" aria-pressed="true" title="Toggle voice callouts">🔊</button>
+        <button id="sound-toggle-btn" class="icon-btn" type="button" aria-pressed="true" title="Toggle sound chimes">🔔</button>
+        <span id="wake-badge" class="wake-badge" hidden title="Screen Wake Lock active">☀️ Awake</span>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Bingo views">
+      <button class="tab-btn active" type="button" data-tab="caller">Caller</button>
+      <button class="tab-btn" type="button" data-tab="check">Check &amp; Winners</button>
+      <button class="tab-btn" type="button" data-tab="card">My Card</button>
+      <button class="tab-btn" type="button" data-tab="settings">Settings</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- CALLER VIEW -->
+      <section id="view-caller" class="view active" aria-label="Bingo Caller">
+        <div class="caller-layout">
+          <div class="caller-stage-col">
+            <section class="panel current-ball-panel">
+              <div class="stage-row">
+                <label class="stage-label" for="stage-select">Playing for:</label>
+                <select id="stage-select" class="select-input"></select>
+              </div>
+
+              <div class="ball-stage">
+                <div id="current-ball" class="bingo-ball empty" aria-live="polite">
+                  <span id="current-ball-letter" class="ball-letter"></span>
+                  <span id="current-ball-number" class="ball-number">—</span>
+                </div>
+                <p id="current-callout" class="callout-text">Tap Call Next Ball to start!</p>
+              </div>
+
+              <div class="stats-row">
+                <span>Called: <strong id="stat-called">0 / 90</strong></span>
+                <span>Left: <strong id="stat-remaining">90</strong></span>
+              </div>
+
+              <div class="recent-strip" aria-label="Last 5 called balls">
+                <span class="recent-label">Recent:</span>
+                <div id="recent-balls" class="recent-balls"></div>
+              </div>
+
+              <div id="auto-progress-wrap" class="auto-progress-wrap" hidden>
+                <div id="auto-progress-bar" class="auto-progress-bar"></div>
+              </div>
+            </section>
+
+            <section class="action-bar" aria-label="Caller controls">
+              <button id="call-next-btn" class="primary-call-btn" type="button">
+                Call Next Ball
+              </button>
+
+              <div class="secondary-actions">
+                <button id="auto-toggle-btn" class="ctrl-btn" type="button" aria-pressed="false">▶ Auto</button>
+                <select id="auto-pace-select" class="select-input compact" aria-label="Auto-call interval">
+                  <option value="4">4s</option>
+                  <option value="6" selected>6s</option>
+                  <option value="9">9s</option>
+                  <option value="12">12s</option>
+                </select>
+                <button id="repeat-btn" class="ctrl-btn" type="button">↻ Repeat</button>
+                <button id="undo-btn" class="ctrl-btn" type="button">↶ Undo</button>
+                <button id="new-game-btn" class="ctrl-btn danger" type="button">New Game</button>
+              </div>
+            </section>
+          </div>
+
+          <section class="panel board-panel" aria-label="Master Call Board">
+            <div class="panel-head">
+              <h2>Master Board</h2>
+              <span id="board-hint" class="muted-hint">Tap any number to inspect</span>
+            </div>
+            <div id="master-board" class="master-board"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- CHECK & WINNERS VIEW -->
+      <section id="view-check" class="view" hidden aria-label="Claim Verifier and Winners">
+        <div class="two-col-grid">
+          <section class="panel">
+            <h2>Verify a Bingo Claim</h2>
+            <p class="muted-hint">Enter the player's numbers separated by spaces or commas to check if all have been called.</p>
+            <div class="form-stack">
+              <label class="field-label" for="claim-numbers-input">Claimed Numbers</label>
+              <textarea id="claim-numbers-input" class="text-input" rows="3" placeholder="e.g. 7, 14, 29, 44, 88"></textarea>
+              <div class="btn-row">
+                <button id="verify-claim-btn" class="primary-btn" type="button">Check Numbers</button>
+                <button id="clear-claim-btn" class="ctrl-btn" type="button">Clear</button>
+              </div>
+            </div>
+
+            <div id="claim-result" class="claim-result" hidden></div>
+
+            <form id="winner-form" class="winner-form" hidden>
+              <h3>Record Winner</h3>
+              <div class="form-row">
+                <input id="winner-name-input" class="text-input" type="text" placeholder="Player name (e.g. Mum)" maxlength="40" />
+                <select id="winner-prize-select" class="select-input"></select>
+              </div>
+              <button class="primary-btn success" type="submit">🏆 Save Winner &amp; Celebrate</button>
+            </form>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Session Winners</h2>
+              <span id="winners-count" class="badge">0</span>
+            </div>
+            <ul id="winners-list" class="winners-list"></ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- MY CARD VIEW -->
+      <section id="view-card" class="view" hidden aria-label="Interactive Player Card">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>My Family Card</h2>
+              <p id="card-progress-text" class="muted-hint">Tap squares to dab numbers as they are called.</p>
+            </div>
+            <div class="btn-row">
+              <button id="new-card-btn" class="ctrl-btn" type="button">New Card</button>
+              <button id="clear-dabs-btn" class="ctrl-btn" type="button">Clear Dabs</button>
+              <button id="print-cards-btn" class="primary-btn" type="button">🖨 Print 4 Cards</button>
+            </div>
+          </div>
+
+          <div id="player-card-wrap" class="player-card-wrap"></div>
+        </section>
+      </section>
+
+      <!-- SETTINGS VIEW -->
+      <section id="view-settings" class="view" hidden aria-label="Bingo Settings">
+        <section class="panel settings-panel">
+          <h2>Game &amp; Caller Settings</h2>
+
+          <div class="setting-row">
+            <div>
+              <strong>Bingo Mode</strong>
+              <p class="muted-hint">Changing mode starts a fresh game board.</p>
+            </div>
+            <select id="setting-mode" class="select-input">
+              <option value="90">90-Ball UK (Classic)</option>
+              <option value="75">75-Ball US (B-I-N-G-O)</option>
+              <option value="30">30-Ball Speed</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <strong>Callout Style</strong>
+              <p class="muted-hint">Choose traditional UK rhymes, short numbers, or digit-by-digit.</p>
+            </div>
+            <select id="setting-call-style" class="select-input">
+              <option value="classic">Classic UK Rhymes</option>
+              <option value="short">Short &amp; Clear</option>
+              <option value="digits">Number + Digits</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <strong>Voice Announcer</strong>
+              <p class="muted-hint">Uses your device's built-in offline speech synthesis.</p>
+            </div>
+            <div class="btn-row">
+              <label class="toggle-chip">
+                <input id="setting-voice-enabled" type="checkbox" checked />
+                <span>Spoken Calls</span>
+              </label>
+              <button id="test-voice-btn" class="ctrl-btn" type="button">Test Voice</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <strong>Voice &amp; Speed</strong>
+              <p class="muted-hint">Pick a preferred voice and speaking pace.</p>
+            </div>
+            <div class="btn-row">
+              <select id="setting-voice-uri" class="select-input"></select>
+              <input id="setting-voice-rate" type="range" min="0.7" max="1.3" step="0.05" value="0.98" aria-label="Voice speed" />
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <strong>Sound Chimes</strong>
+              <p class="muted-hint">Gentle synthesized bell chimes for draws and wins.</p>
+            </div>
+            <label class="toggle-chip">
+              <input id="setting-sound-enabled" type="checkbox" checked />
+              <span>Sound Effects</span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <strong>Keep Screen Awake</strong>
+              <p class="muted-hint">Prevents phone/tablet screen from sleeping during bingo night.</p>
+            </div>
+            <label class="toggle-chip">
+              <input id="setting-wake-lock" type="checkbox" checked />
+              <span>Wake Lock</span>
+            </label>
+          </div>
+
+          <p class="shortcut-hint muted-hint">
+            Keyboard shortcuts: <kbd>Space</kbd> / <kbd>Enter</kbd> Call Next · <kbd>R</kbd> Repeat · <kbd>Z</kbd> Undo
+          </p>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- Print-only 4-card sheet -->
+  <section id="print-sheet" class="print-sheet" aria-hidden="true"></section>
+
+  <!-- Confirm New Game Dialog -->
+  <dialog id="new-game-dialog" class="hud-dialog">
+    <h3>Start a New Bingo Game?</h3>
+    <p>This will clear the current called numbers and reset the board. Session winners stay saved unless you clear them.</p>
+    <div class="dialog-actions">
+      <button id="cancel-new-game-btn" class="ctrl-btn" type="button">Cancel</button>
+      <button id="confirm-new-game-btn" class="primary-btn danger" type="button">Reset Board</button>
+    </div>
+  </dialog>
+
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
