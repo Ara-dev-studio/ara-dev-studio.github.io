@@ -7,8 +7,8 @@
     <title>STADIUM STALKER — WebXR Monster Horror</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-    <script type="module" crossorigin src="./assets/index-Ci4_rlEp.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BRkC_eta.css">
+    <script type="module" crossorigin src="./assets/index-BkokYk6y.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BQzLUOao.css">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -29,17 +29,18 @@
               <ul>
                 <li><strong>Both Hands:</strong> Push off turf, walls &amp; bleachers (Gorilla Tag)</li>
                 <li><strong>Right Stick:</strong> Snap Turn</li>
-                <li><strong>Trigger / Grip:</strong> Predator Sense Roar</li>
-                <li><strong>Grab / Slam:</strong> Catch survivors</li>
+                <li><strong>Trigger:</strong> Predator Sense Roar</li>
+                <li><strong>Grip:</strong> Grab / Throw / Catch items</li>
+                <li><strong>Claw Swipe:</strong> Catch survivors</li>
               </ul>
             </div>
             <div class="control-card">
               <h3>Desktop Preview (Mac)</h3>
               <ul>
-                <li><strong>WASD + Mouse:</strong> Stalk &amp; Look</li>
-                <li><strong>Space:</strong> Gorilla Lunge</li>
-                <li><strong>Left / Right Click:</strong> Claw Slam</li>
-                <li><strong>E:</strong> Predator Sense Roar</li>
+                <li><strong>Left / Right Click:</strong> Propel &amp; Climb (like VR controllers)</li>
+                <li><strong>Hold + Drag Mouse:</strong> Pull / Wall-Bounce &amp; Claw Swipe</li>
+                <li><strong>WASD + Space:</strong> Optional Walk &amp; Lunge</li>
+                <li><strong>E / F:</strong> Predator Sense Roar / Grab &amp; Throw</li>
               </ul>
             </div>
           </div>
@@ -64,7 +65,11 @@
           <div class="hud-pill">PREY LEFT: <span id="hud-prey">6</span> / 6</div>
           <div class="hud-pill">TIME LEFT: <span id="hud-time">04:00</span></div>
           <div class="hud-pill" id="hud-sense">SENSE: READY [E]</div>
+          <div class="hud-pill" id="hud-item">CLAW: EMPTY</div>
+          <div class="hud-pill hidden" id="hud-alt">ALT: 0.0m</div>
         </div>
+        <div id="hud-reticle" class="hud-reticle"></div>
+        <div id="hud-dazzle" class="hud-dazzle"></div>
         <div id="hud-alert" class="hud-alert hidden"></div>
       </div>
 
