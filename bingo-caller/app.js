@@ -57,28 +57,34 @@ import {
   setAutoUiState,
 } from './ui/render.mjs';
 
-const saveSettings = () => saveSettingsToStorage(settings);
-const saveGame = () => saveGameToStorage(state);
-const saveCard = () => saveCardToStorage(playerCard, dabbedSet);
+export function initBingoApp() {
+  const saveSettings = () => saveSettingsToStorage(settings);
+  const saveGame = () => saveGameToStorage(state);
+  const saveCard = () => saveCardToStorage(playerCard, dabbedSet);
 
-let state = loadGameFromStorage();
-let settings = loadSettingsFromStorage();
-let voicePack = null;
-const initialCard = loadCardFromStorage(state.mode);
-let playerCard = initialCard.card;
-let dabbedSet = initialCard.dabbedSet;
-let lastVerifiedNumbers = [];
-let pendingResetMode = null;
-let announceGen = 0;
-let autoTimer = null;
-let autoElapsedMs = 0;
+  let state = loadGameFromStorage();
+  let settings = loadSettingsFromStorage();
+  let voicePack = null;
+  const initialCard = loadCardFromStorage(state.mode);
+  let playerCard = initialCard.card;
+  let dabbedSet = initialCard.dabbedSet;
+  let lastVerifiedNumbers = [];
+  let pendingResetMode = null;
+  let announceGen = 0;
+  let autoTimer = null;
+  let autoElapsedMs = 0;
 
-const el = (id) => document.getElementById(id);
-const wakeLock = createWakeLockController({ badge: el('wake-badge') });
-function setAudioStatus(message) {
-  const statusEl = el('audio-status');
-  if (statusEl) statusEl.textContent = message;
-}
+  const el = (id) => document.getElementById(id);
+  const wakeLock = createWakeLockController({ badge: el('wake-badge') });
+  function setAudioStatus(message) {
+    const statusEl = el('audio-status');
+    if (statusEl) statusEl.textContent = message;
+  }
+  function clearClaimUi() {
+    lastVerifiedNumbers = [];
+    el('claim-result').hidden = true;
+    el('winner-form').hidden = true;
+  }
 
 async function announceBall(ball) {
   if (!ball) return;
@@ -150,6 +156,7 @@ function handleUndo() {
   const res = undoLastBall(state);
   if (res.undone === null) return;
   state = res.state;
+  clearClaimUi();
   saveGame();
   playUndoTick(settings.soundEnabled);
   stopRecordedClip();
@@ -172,9 +179,7 @@ function resetGame(nextMode = state.mode) {
   state = resetGameState(state, nextMode);
   playerCard = generateCardForMode(state.mode);
   dabbedSet = new Set();
-  lastVerifiedNumbers = [];
-  el('claim-result').hidden = true;
-  el('winner-form').hidden = true;
+  clearClaimUi();
   saveCard();
   saveGame();
   renderAll(false);
@@ -214,13 +219,14 @@ function renderPlayerCard() {
 
 const renderSettings = () => renderSettingsPanel({ el, state, settings, voicePack });
 const populateVoices = () => populateVoiceOptions({ sel: el('setting-voice-uri'), voices: getAvailableVoices(), selectedURI: settings.voiceURI });
+const renderWinners = () => renderWinnersList({ countEl: el('winners-count'), listEl: el('winners-list'), clearBtn: el('clear-winners-btn'), winners: state.winners });
 
 function renderAll(animateBall = false) {
   const customLines = settings.useVoicePack ? voicePack?.customLines : null;
   renderStageSelectors({ stageSel: el('stage-select'), prizeSel: el('winner-prize-select'), state });
   renderCallerStage({ el, state, animateBall, customLines });
   renderMasterBoard({ board: el('master-board'), hintEl: el('board-hint'), state, customLines });
-  renderWinnersList({ countEl: el('winners-count'), listEl: el('winners-list'), clearBtn: el('clear-winners-btn'), winners: state.winners });
+  renderWinners();
   renderPlayerCard();
   renderSettings();
 }
@@ -310,8 +316,7 @@ function wireEvents() {
 
   el('clear-claim-btn').addEventListener('click', () => {
     el('claim-numbers-input').value = '';
-    el('claim-result').hidden = true;
-    el('winner-form').hidden = true;
+    clearClaimUi();
   });
 
   el('winner-form').addEventListener('submit', (e) => {
@@ -323,12 +328,7 @@ function wireEvents() {
     saveGame();
     el('winner-name-input').value = '';
     el('winner-form').hidden = true;
-    renderWinnersList({
-      countEl: el('winners-count'),
-      listEl: el('winners-list'),
-      clearBtn: el('clear-winners-btn'),
-      winners: state.winners,
-    });
+    renderWinners();
     launchConfetti(el('confetti-canvas'));
     playWinFanfare(settings.soundEnabled);
   });
@@ -336,12 +336,7 @@ function wireEvents() {
   el('clear-winners-btn').addEventListener('click', () => {
     state = { ...state, winners: [] };
     saveGame();
-    renderWinnersList({
-      countEl: el('winners-count'),
-      listEl: el('winners-list'),
-      clearBtn: el('clear-winners-btn'),
-      winners: state.winners,
-    });
+    renderWinners();
   });
 
   el('new-card-btn').addEventListener('click', () => {
@@ -441,7 +436,7 @@ function wireEvents() {
     setAudioStatus('Cleared custom Voice Studio pack.');
   });
 
-  document.addEventListener('keydown', (e) => {
+  const onKeyDown = (e) => {
     const action = resolveShortcutAction({
       code: e.code,
       key: e.key,
@@ -461,16 +456,20 @@ function wireEvents() {
     } else if (action === 'undo') {
       handleUndo();
     }
-  });
-
+  };
+  document.addEventListener('keydown', onKeyDown);
   document.addEventListener('visibilitychange', syncWakeLock);
+  return () => {
+    document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('visibilitychange', syncWakeLock);
+  };
 }
 
 populateVoices();
 if (typeof speechSynthesis !== 'undefined' && 'onvoiceschanged' in speechSynthesis) {
   speechSynthesis.onvoiceschanged = populateVoices;
 }
-wireEvents();
+const unwireEvents = wireEvents();
 renderAll(false);
 syncWakeLock();
 
@@ -483,4 +482,18 @@ loadVoicePackFromDb().then((saved) => {
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+return {
+  destroy() {
+    stopAutoCall();
+    stopRecordedClip();
+    cancelSpeech();
+    unwireEvents();
+  },
+};
+}
+
+if (typeof document !== 'undefined' && document.getElementById('call-next-btn')) {
+  initBingoApp();
 }

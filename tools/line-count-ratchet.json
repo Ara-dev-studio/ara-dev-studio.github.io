@@ -1,0 +1,18 @@
+{
+  "bingo-caller/app.js": 499,
+  "bingo-caller/cards.css": 227,
+  "bingo-caller/core/audio.mjs": 328,
+  "bingo-caller/core/calls.mjs": 210,
+  "bingo-caller/core/cards.mjs": 324,
+  "bingo-caller/core/game.mjs": 271,
+  "bingo-caller/core/persistence.mjs": 180,
+  "bingo-caller/core/rng.mjs": 20,
+  "bingo-caller/core/voicePack.mjs": 196,
+  "bingo-caller/index.html": 281,
+  "bingo-caller/styles.css": 487,
+  "bingo-caller/sw.js": 102,
+  "bingo-caller/ui/render.mjs": 438,
+  "tools/check.mjs": 117,
+  "index.html": 102,
+  "styles.css": 250
+}

@@ -1,0 +1,9 @@
+{
+  "name": "ara-dev-studio-hub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test bingo-caller/core/*.test.mjs bingo-caller/ui/*.test.mjs bingo-caller/app.integration.test.mjs tools/*.test.mjs",
+    "check": "node tools/check.mjs && npm test"
+  }
+}

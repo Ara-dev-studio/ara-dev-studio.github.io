@@ -1,6 +1,61 @@
-import { describe, it } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBallKey, parseStudioTakesPack, buildClipDataUrl } from './voicePack.mjs';
+import {
+  parseBallKey,
+  parseStudioTakesPack,
+  buildClipDataUrl,
+  saveVoicePackToDb,
+  loadVoicePackFromDb,
+  clearVoicePackFromDb,
+} from './voicePack.mjs';
+
+function makeMockIndexedDB(initial = null) {
+  let stored = initial;
+  const makeReq = (executor) => {
+    const req = { result: undefined, onupgradeneeded: null, onsuccess: null, onerror: null };
+    queueMicrotask(() => executor(req));
+    return req;
+  };
+  return {
+    open() {
+      return makeReq((req) => {
+        const db = {
+          objectStoreNames: { contains: () => false },
+          createObjectStore() {},
+          close() {},
+          transaction() {
+            const tx = {
+              oncomplete: null,
+              onerror: null,
+              objectStore() {
+                return {
+                  put(val) {
+                    stored = val;
+                    queueMicrotask(() => tx.oncomplete?.());
+                  },
+                  get() {
+                    return makeReq((getReq) => {
+                      getReq.result = stored;
+                      getReq.onsuccess?.();
+                    });
+                  },
+                  delete() {
+                    stored = null;
+                    queueMicrotask(() => tx.oncomplete?.());
+                  },
+                };
+              },
+            };
+            return tx;
+          },
+        };
+        req.result = db;
+        req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+    },
+  };
+}
 
 describe('voicePack.mjs', () => {
   it('parses ball keys 1..90 and rejects invalid keys', () => {
@@ -70,5 +125,35 @@ describe('voicePack.mjs', () => {
   it('rejects invalid JSON or empty takes', () => {
     assert.throws(() => parseStudioTakesPack('not json'), /Invalid JSON/);
     assert.throws(() => parseStudioTakesPack('{"takes":{}}'), /No bingo number recordings/);
+  });
+
+  describe('IndexedDB persistence', () => {
+    const origIdb = globalThis.indexedDB;
+
+    afterEach(() => {
+      if (origIdb === undefined) delete globalThis.indexedDB;
+      else globalThis.indexedDB = origIdb;
+    });
+
+    it('degrades gracefully when indexedDB is unavailable', async () => {
+      delete globalThis.indexedDB;
+      assert.equal(await saveVoicePackToDb({ clips: {}, customLines: {} }), false);
+      assert.equal(await loadVoicePackFromDb(), null);
+      assert.equal(await clearVoicePackFromDb(), false);
+    });
+
+    it('saves, loads, validates shape, and clears voice packs in indexedDB', async () => {
+      globalThis.indexedDB = makeMockIndexedDB();
+      const pack = { ep: 'bingo-caller', clips: { 1: { audio: 'QUJD' } }, customLines: { 1: 'One' }, clipCount: 1, lineCount: 1 };
+      assert.equal(await saveVoicePackToDb(pack), true);
+      assert.deepEqual(await loadVoicePackFromDb(), pack);
+
+      assert.equal(await clearVoicePackFromDb(), true);
+      assert.equal(await loadVoicePackFromDb(), null);
+
+      // Corrupt record missing clips/customLines returns null
+      globalThis.indexedDB = makeMockIndexedDB({ broken: true });
+      assert.equal(await loadVoicePackFromDb(), null);
+    });
   });
 });

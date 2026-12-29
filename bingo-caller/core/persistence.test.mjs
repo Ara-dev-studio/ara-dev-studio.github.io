@@ -1,12 +1,22 @@
-import { describe, it } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+  STORAGE_KEY,
+  CARD_KEY,
   sanitizeSettings,
   serializePlayerCard,
   deserializePlayerCard,
   resolveShortcutAction,
+  loadSettingsFromStorage,
+  saveSettingsToStorage,
+  loadGameFromStorage,
+  saveGameToStorage,
+  loadCardFromStorage,
+  saveCardToStorage,
 } from './persistence.mjs';
+import { createGame } from './game.mjs';
 
 describe('persistence.mjs', () => {
   it('sanitizes settings with type checks and range clamping', () => {
@@ -94,5 +104,55 @@ describe('persistence.mjs', () => {
     assert.equal(resolveShortcutAction({ key: 'r', callerViewHidden: true }), null);
     assert.equal(resolveShortcutAction({ code: 'Space', dialogOpen: true }), null);
     assert.equal(resolveShortcutAction({ key: 'z', activeTagName: 'INPUT' }), null);
+  });
+
+  describe('localStorage wrappers', () => {
+    const origStorage = globalThis.localStorage;
+
+    afterEach(() => {
+      if (origStorage === undefined) delete globalThis.localStorage;
+      else globalThis.localStorage = origStorage;
+    });
+
+    it('loads defaults on corrupt JSON and persists valid settings, game, and card', () => {
+      const store = new Map();
+      globalThis.localStorage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+      };
+
+      store.set(SETTINGS_KEY, '{corrupt');
+      store.set(STORAGE_KEY, '{corrupt');
+      store.set(CARD_KEY, '{corrupt');
+      assert.deepEqual(loadSettingsFromStorage(), DEFAULT_SETTINGS);
+      assert.equal(loadGameFromStorage().mode, '90');
+      assert.equal(loadCardFromStorage('90').card.mode, '90');
+
+      const custom = { ...DEFAULT_SETTINGS, voiceRate: 1.2 };
+      saveSettingsToStorage(custom);
+      assert.equal(loadSettingsFromStorage().voiceRate, 1.2);
+
+      const game = createGame({ mode: '75' });
+      saveGameToStorage(game);
+      assert.equal(loadGameFromStorage().mode, '75');
+
+      const loadedCard = loadCardFromStorage('75');
+      const num = loadedCard.card.grid[0][0];
+      loadedCard.dabbedSet.add(num);
+      saveCardToStorage(loadedCard.card, loadedCard.dabbedSet);
+      assert.equal(loadCardFromStorage('75').dabbedSet.has(num), true);
+    });
+
+    it('swallows storage quota errors on save', () => {
+      globalThis.localStorage = {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error('QuotaExceededError');
+        },
+      };
+      assert.doesNotThrow(() => saveSettingsToStorage(DEFAULT_SETTINGS));
+      assert.doesNotThrow(() => saveGameToStorage(createGame()));
+      assert.doesNotThrow(() => saveCardToStorage({ mode: '30', grid: [[1, 11, 21], [2, 12, 22], [3, 13, 23]] }, new Set()));
+    });
   });
 });
