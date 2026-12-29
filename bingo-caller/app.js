@@ -1,63 +1,32 @@
+import { formatSpokenCall } from './core/calls.mjs';
 import {
-  MODES,
-  formatSpokenCall,
-} from './core/calls.mjs';
-import {
-  drawNextBall,
-  undoLastBall,
-  verifyClaim,
-  recordWinner,
-  setStage,
-  setCallStyle,
-  resetGameState,
+  drawNextBall, undoLastBall, verifyClaim, recordWinner, setStage, setCallStyle, resetGameState,
 } from './core/game.mjs';
 import { generateCardForMode } from './core/cards.mjs';
 import {
-  playDrawChime,
-  playUndoTick,
-  playWinFanfare,
-  playBogeyTone,
-  getAvailableVoices,
-  speakText,
-  cancelSpeech,
-  unlockAudio,
-  getAudioDiagnostics,
-  playRecordedClip,
-  stopRecordedClip,
+  playDrawChime, playUndoTick, playWinFanfare, playBogeyTone, getAvailableVoices, speakText,
+  cancelSpeech, unlockAudio, getAudioDiagnostics, playRecordedClip, stopRecordedClip,
 } from './core/audio.mjs';
 import {
-  parseStudioTakesPack,
-  buildClipDataUrl,
-  saveVoicePackToDb,
-  loadVoicePackFromDb,
-  clearVoicePackFromDb,
+  parseStudioTakesPack, buildClipDataUrl, saveVoicePackToDb, loadVoicePackFromDb, clearVoicePackFromDb,
 } from './core/voicePack.mjs';
 import {
-  resolveShortcutAction,
-  loadSettingsFromStorage,
-  saveSettingsToStorage,
-  loadGameFromStorage,
-  saveGameToStorage,
-  loadCardFromStorage,
-  saveCardToStorage,
+  resolveShortcutAction, loadSettingsFromStorage, saveSettingsToStorage,
+  loadGameFromStorage, saveGameToStorage, loadCardFromStorage, saveCardToStorage,
 } from './core/persistence.mjs';
 import {
-  launchConfetti,
-  renderMasterBoard,
-  renderWinnersList,
-  renderStageSelectors,
-  renderCallerStage,
-  renderSettingsPanel,
-  populateVoiceOptions,
-  renderClaimResult,
-  renderPrintSheet,
-  renderPlayerCardPanel,
-  openNewGameDialog,
-  createWakeLockController,
-  setAutoUiState,
+  launchConfetti, renderMasterBoard, renderWinnersList, renderStageSelectors, renderCallerStage,
+  renderSettingsPanel, populateVoiceOptions, renderClaimResult, renderPrintSheet,
+  renderPlayerCardPanel, openNewGameDialog, createWakeLockController, setAutoUiState,
 } from './ui/render.mjs';
 
+const activeApps = new WeakMap();
+const registeredServiceWorkers = new WeakSet();
+
 export function initBingoApp() {
+  const doc = typeof document !== 'undefined' ? document : null;
+  if (doc) activeApps.get(doc)?.destroy();
+
   const saveSettings = () => saveSettingsToStorage(settings);
   const saveGame = () => saveGameToStorage(state);
   const saveCard = () => saveCardToStorage(playerCard, dabbedSet);
@@ -71,12 +40,31 @@ export function initBingoApp() {
   let lastVerifiedNumbers = [];
   let pendingResetMode = null;
   let announceGen = 0;
+  let voicePackGen = 0;
+  let destroyed = false;
   let autoTimer = null;
   let autoElapsedMs = 0;
+  const cleanups = [];
+  const on = (target, type, fn) => {
+    target.addEventListener(type, fn);
+    cleanups.push(() => target.removeEventListener(type, fn));
+  };
 
   const el = (id) => document.getElementById(id);
-  const wakeLock = createWakeLockController({ badge: el('wake-badge') });
+  const wakeBadge = el('wake-badge');
+  const wakeLock = createWakeLockController({
+    badge: {
+      get hidden() { return Boolean(wakeBadge?.hidden); },
+      set hidden(v) { if (!destroyed && wakeBadge) wakeBadge.hidden = v; },
+    },
+  });
+  function stopAudio() {
+    announceGen += 1;
+    stopRecordedClip();
+    cancelSpeech();
+  }
   function setAudioStatus(message) {
+    if (destroyed) return;
     const statusEl = el('audio-status');
     if (statusEl) statusEl.textContent = message;
   }
@@ -97,7 +85,7 @@ async function announceBall(ball) {
       enabled: true,
       onStatus: ({ message }) => setAudioStatus(message),
     });
-    if (status === 'played' || status === 'aborted' || gen !== announceGen || !settings.voiceEnabled) {
+    if (destroyed || status === 'played' || status === 'aborted' || gen !== announceGen || !settings.voiceEnabled) {
       return;
     }
   }
@@ -152,15 +140,13 @@ function handleCallNext() {
 
 function handleUndo() {
   stopAutoCall();
-  announceGen += 1;
   const res = undoLastBall(state);
   if (res.undone === null) return;
   state = res.state;
   clearClaimUi();
   saveGame();
   playUndoTick(settings.soundEnabled);
-  stopRecordedClip();
-  cancelSpeech();
+  stopAudio();
   renderAll(false);
 }
 
@@ -173,9 +159,7 @@ function handleRepeat() {
 
 function resetGame(nextMode = state.mode) {
   stopAutoCall();
-  announceGen += 1;
-  stopRecordedClip();
-  cancelSpeech();
+  stopAudio();
   state = resetGameState(state, nextMode);
   playerCard = generateCardForMode(state.mode);
   dabbedSet = new Set();
@@ -218,7 +202,7 @@ function renderPlayerCard() {
 }
 
 const renderSettings = () => renderSettingsPanel({ el, state, settings, voicePack });
-const populateVoices = () => populateVoiceOptions({ sel: el('setting-voice-uri'), voices: getAvailableVoices(), selectedURI: settings.voiceURI });
+const populateVoices = () => { if (!destroyed) populateVoiceOptions({ sel: el('setting-voice-uri'), voices: getAvailableVoices(), selectedURI: settings.voiceURI }); };
 const renderWinners = () => renderWinnersList({ countEl: el('winners-count'), listEl: el('winners-list'), clearBtn: el('clear-winners-btn'), winners: state.winners });
 
 function renderAll(animateBall = false) {
@@ -233,7 +217,7 @@ function renderAll(animateBall = false) {
 
 function wireEvents() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    on(btn, 'click', () => {
       const target = btn.dataset.tab;
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.view').forEach((v) => {
@@ -244,82 +228,68 @@ function wireEvents() {
     });
   });
 
-  el('call-next-btn').addEventListener('click', handleCallNext);
-  el('undo-btn').addEventListener('click', handleUndo);
-  el('repeat-btn').addEventListener('click', handleRepeat);
-
-  el('auto-toggle-btn').addEventListener('click', () => {
+  on(el('call-next-btn'), 'click', handleCallNext);
+  on(el('undo-btn'), 'click', handleUndo);
+  on(el('repeat-btn'), 'click', handleRepeat);
+  on(el('auto-toggle-btn'), 'click', () => {
     void unlockAudio();
     if (autoTimer) stopAutoCall();
     else startAutoCall();
   });
-
-  el('auto-pace-select').addEventListener('change', (e) => {
+  on(el('auto-pace-select'), 'change', (e) => {
     settings.autoPaceSec = Number(e.target.value);
     saveSettings();
     if (autoTimer) startAutoCall();
   });
-
-  el('stage-select').addEventListener('change', (e) => {
+  on(el('stage-select'), 'change', (e) => {
     state = setStage(state, e.target.value);
     saveGame();
     renderStageSelectors({ stageSel: el('stage-select'), prizeSel: el('winner-prize-select'), state });
   });
-
-  el('mode-pill').addEventListener('click', () => {
+  on(el('mode-pill'), 'click', () => {
     const order = ['90', '75', '30'];
     const next = order[(order.indexOf(state.mode) + 1) % order.length];
     requestNewGame(next);
   });
-
-  el('voice-toggle-btn').addEventListener('click', () => {
+  on(el('voice-toggle-btn'), 'click', () => {
     settings.voiceEnabled = !settings.voiceEnabled;
-    if (!settings.voiceEnabled) {
-      announceGen += 1;
-      stopRecordedClip();
-      cancelSpeech();
-    }
+    if (!settings.voiceEnabled) stopAudio();
     saveSettings();
     renderSettings();
   });
-
-  el('sound-toggle-btn').addEventListener('click', () => {
+  on(el('sound-toggle-btn'), 'click', () => {
     settings.soundEnabled = !settings.soundEnabled;
     saveSettings();
     renderSettings();
   });
-
-  el('new-game-btn').addEventListener('click', () => requestNewGame(state.mode));
-  el('cancel-new-game-btn').addEventListener('click', () => {
+  on(el('new-game-btn'), 'click', () => requestNewGame(state.mode));
+  on(el('cancel-new-game-btn'), 'click', () => {
     pendingResetMode = null;
     el('setting-mode').value = state.mode;
     el('new-game-dialog').close();
   });
-  el('new-game-dialog').addEventListener('cancel', () => {
+  on(el('new-game-dialog'), 'cancel', () => {
     pendingResetMode = null;
     el('setting-mode').value = state.mode;
   });
-  el('confirm-new-game-btn').addEventListener('click', () => {
+  on(el('confirm-new-game-btn'), 'click', () => {
     const target = pendingResetMode || state.mode;
     pendingResetMode = null;
     el('new-game-dialog').close();
     resetGame(target);
   });
-
-  el('verify-claim-btn').addEventListener('click', () => {
+  on(el('verify-claim-btn'), 'click', () => {
     void unlockAudio();
     const res = verifyClaim(state, el('claim-numbers-input').value);
     lastVerifiedNumbers = renderClaimResult({ box: el('claim-result'), winnerForm: el('winner-form'), res });
     if (res.valid) playWinFanfare(settings.soundEnabled);
     else playBogeyTone(settings.soundEnabled);
   });
-
-  el('clear-claim-btn').addEventListener('click', () => {
+  on(el('clear-claim-btn'), 'click', () => {
     el('claim-numbers-input').value = '';
     clearClaimUi();
   });
-
-  el('winner-form').addEventListener('submit', (e) => {
+  on(el('winner-form'), 'submit', (e) => {
     e.preventDefault();
     void unlockAudio();
     const player = el('winner-name-input').value;
@@ -332,65 +302,56 @@ function wireEvents() {
     launchConfetti(el('confetti-canvas'));
     playWinFanfare(settings.soundEnabled);
   });
-
-  el('clear-winners-btn').addEventListener('click', () => {
+  on(el('clear-winners-btn'), 'click', () => {
     state = { ...state, winners: [] };
     saveGame();
     renderWinners();
   });
-
-  el('new-card-btn').addEventListener('click', () => {
+  on(el('new-card-btn'), 'click', () => {
     playerCard = generateCardForMode(state.mode);
     dabbedSet = new Set();
     saveCard();
     renderPlayerCard();
   });
-
-  el('clear-dabs-btn').addEventListener('click', () => {
+  on(el('clear-dabs-btn'), 'click', () => {
     dabbedSet = new Set();
     saveCard();
     renderPlayerCard();
   });
-
-  el('print-cards-btn').addEventListener('click', () => {
+  on(el('print-cards-btn'), 'click', () => {
     renderPrintSheet({ sheet: el('print-sheet'), mode: state.mode });
     window.print();
   });
-
-  el('setting-mode').addEventListener('change', (e) => requestNewGame(e.target.value));
-  el('setting-call-style').addEventListener('change', (e) => {
+  on(el('setting-mode'), 'change', (e) => requestNewGame(e.target.value));
+  on(el('setting-call-style'), 'change', (e) => {
     state = setCallStyle(state, e.target.value);
     saveGame();
   });
-  el('setting-voice-enabled').addEventListener('change', (e) => {
+  on(el('setting-voice-enabled'), 'change', (e) => {
     settings.voiceEnabled = e.target.checked;
-    if (!settings.voiceEnabled) {
-      announceGen += 1;
-      stopRecordedClip();
-      cancelSpeech();
-    }
+    if (!settings.voiceEnabled) stopAudio();
     saveSettings();
     renderSettings();
   });
-  el('setting-sound-enabled').addEventListener('change', (e) => {
+  on(el('setting-sound-enabled'), 'change', (e) => {
     settings.soundEnabled = e.target.checked;
     saveSettings();
     renderSettings();
   });
-  el('setting-wake-lock').addEventListener('change', (e) => {
+  on(el('setting-wake-lock'), 'change', (e) => {
     settings.wakeLockEnabled = e.target.checked;
     saveSettings();
     syncWakeLock();
   });
-  el('setting-voice-uri').addEventListener('change', (e) => {
+  on(el('setting-voice-uri'), 'change', (e) => {
     settings.voiceURI = e.target.value;
     saveSettings();
   });
-  el('setting-voice-rate').addEventListener('input', (e) => {
+  on(el('setting-voice-rate'), 'input', (e) => {
     settings.voiceRate = Number(e.target.value);
     saveSettings();
   });
-  el('test-voice-btn').addEventListener('click', () => {
+  on(el('test-voice-btn'), 'click', () => {
     void unlockAudio();
     speakText(formatSpokenCall(88, state.mode, state.callStyle), {
       enabled: true,
@@ -399,44 +360,48 @@ function wireEvents() {
       onStatus: ({ message }) => setAudioStatus(message),
     });
   });
-
-  el('test-chime-btn').addEventListener('click', async () => {
+  on(el('test-chime-btn'), 'click', async () => {
     const ctxState = await unlockAudio();
+    if (destroyed) return;
     playDrawChime(true);
     const diag = getAudioDiagnostics();
     setAudioStatus(`Chime played (AudioContext: ${ctxState}, voices: ${diag.voiceCount}, default: ${diag.selectedVoiceName})`);
   });
-
-  el('setting-use-voice-pack').addEventListener('change', (e) => {
+  on(el('setting-use-voice-pack'), 'change', (e) => {
     settings.useVoicePack = e.target.checked;
     saveSettings();
     renderAll(false);
   });
-
-  el('import-voice-pack-btn').addEventListener('click', () => el('voice-pack-file').click());
-  el('voice-pack-file').addEventListener('change', async (e) => {
+  on(el('import-voice-pack-btn'), 'click', () => el('voice-pack-file').click());
+  on(el('voice-pack-file'), 'change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const gen = ++voicePackGen;
     try {
-      voicePack = parseStudioTakesPack(await file.text());
-      await saveVoicePackToDb(voicePack);
+      const parsed = parseStudioTakesPack(await file.text());
+      if (destroyed || gen !== voicePackGen) return;
+      voicePack = parsed;
+      await saveVoicePackToDb(parsed);
+      if (destroyed || gen !== voicePackGen) return;
       renderAll(false);
-      setAudioStatus(`Imported ${voicePack.clipCount} voice clip(s) & ${voicePack.lineCount} custom line(s).`);
+      setAudioStatus(`Imported ${parsed.clipCount} voice clip(s) & ${parsed.lineCount} custom line(s).`);
     } catch (err) {
-      setAudioStatus(err instanceof Error ? err.message : 'Failed to import Voice Studio pack.');
+      if (!destroyed && gen === voicePackGen) {
+        setAudioStatus(err instanceof Error ? err.message : 'Failed to import Voice Studio pack.');
+      }
     } finally {
-      e.target.value = '';
+      if (!destroyed && gen === voicePackGen) e.target.value = '';
     }
   });
-
-  el('clear-voice-pack-btn').addEventListener('click', async () => {
+  on(el('clear-voice-pack-btn'), 'click', async () => {
+    const gen = ++voicePackGen;
     voicePack = null;
     await clearVoicePackFromDb();
+    if (destroyed || gen !== voicePackGen) return;
     renderAll(false);
     setAudioStatus('Cleared custom Voice Studio pack.');
   });
-
-  const onKeyDown = (e) => {
+  on(document, 'keydown', (e) => {
     const action = resolveShortcutAction({
       code: e.code,
       key: e.key,
@@ -456,44 +421,52 @@ function wireEvents() {
     } else if (action === 'undo') {
       handleUndo();
     }
-  };
-  document.addEventListener('keydown', onKeyDown);
-  document.addEventListener('visibilitychange', syncWakeLock);
-  return () => {
-    document.removeEventListener('keydown', onKeyDown);
-    document.removeEventListener('visibilitychange', syncWakeLock);
-  };
+  });
+  on(document, 'visibilitychange', syncWakeLock);
 }
 
 populateVoices();
-if (typeof speechSynthesis !== 'undefined' && 'onvoiceschanged' in speechSynthesis) {
-  speechSynthesis.onvoiceschanged = populateVoices;
+const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
+if (synth && typeof synth.addEventListener === 'function' && typeof synth.removeEventListener === 'function') {
+  synth.addEventListener('voiceschanged', populateVoices);
+  cleanups.push(() => synth.removeEventListener('voiceschanged', populateVoices));
+} else if (synth && 'onvoiceschanged' in synth) {
+  const prevVoicesHandler = synth.onvoiceschanged;
+  synth.onvoiceschanged = populateVoices;
+  cleanups.push(() => { if (synth.onvoiceschanged === populateVoices) synth.onvoiceschanged = prevVoicesHandler ?? null; });
 }
-const unwireEvents = wireEvents();
+wireEvents();
 renderAll(false);
 syncWakeLock();
 
+const initialPackGen = ++voicePackGen;
 loadVoicePackFromDb().then((saved) => {
-  if (saved) {
+  if (!destroyed && initialPackGen === voicePackGen && saved) {
     voicePack = saved;
     renderAll(false);
   }
 });
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+const sw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+if (sw && !registeredServiceWorkers.has(sw)) {
+  registeredServiceWorkers.add(sw);
+  Promise.resolve(sw.register('./sw.js')).catch(() => {
+    registeredServiceWorkers.delete(sw);
+  });
 }
 
-return {
+const api = {
   destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    voicePackGen += 1;
     stopAutoCall();
-    stopRecordedClip();
-    cancelSpeech();
-    unwireEvents();
+    stopAudio();
+    while (cleanups.length) cleanups.pop()();
+    void wakeLock.sync(false);
+    if (doc && activeApps.get(doc) === api) activeApps.delete(doc);
   },
 };
-}
-
-if (typeof document !== 'undefined' && document.getElementById('call-next-btn')) {
-  initBingoApp();
+if (doc) activeApps.set(doc, api);
+return api;
 }
